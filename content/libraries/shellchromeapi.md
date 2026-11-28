@@ -2,7 +2,7 @@
 
 The public API of the Windows Phone 8.1 shell: applications and system components use it to lock / unlock the phone, change the shell settings (screen timeout, wallpaper, Kid's Corner, driving mode…), launch sessions, post toasts, show action dialogs, listen to the hardware buttons, and create the shell reminders (alarms).  
 `ShellChromeAPI.dll` is a client library (133 KB of code, 667 functions, 112 exports). Almost every export is a thin wrapper around one procedure of the shell's RPC interface `{8B111127-818E-4AE5-9788-7396504EF98F}` (80 procedures, server security descriptor `RPCShellChrome\Server`). The reminder exports are a client of the Task Scheduler service (interface `ITaskSchedulerSvcRpc`, the same one as [ReminderEvents.dll](./reminderevents.md)): a reminder is a task named `_Reminder_` whose data is the reminder structure. A few exports only read WNF states or the registry, and three subsystems (hardware button listener, action dialogs, system wait cursor) talk to the shell through CoreMessaging endpoints instead of RPC.  
-Callers documented here: [Alarms_NoUI.exe](../applications/alarms_noui.md) and [AlarmsSettingHandler.dll](./alarmssettinghandler.md) (reminders, lock screen alarm indicator). The RPC server is [ShellChrome.dll](./shellchrome.md#rpc-server), which checks a capability of the caller in most procedures.
+Callers documented here: [Alarms_NoUI.exe](../applications/alarms_noui.md) and [AlarmsSettingHandler.dll](./alarmssettinghandler.md) (reminders, lock screen alarm indicator), [wpshutdown.exe](../applications/wpshutdown.md) (`Shell_RequestShutdown`). The RPC server is [ShellChrome.dll](./shellchrome.md#rpc-server), which checks a capability of the caller in most procedures.
 
 Location on the phone: `C:\Windows\System32\ShellChromeAPI.dll` ?  
 
@@ -137,7 +137,7 @@ Every export returns an HRESULT unless stated otherwise. "RPC n" is the opnum of
 | 78 | `Shell_ReleaseReminderData` | 0x1000B2FC | `HANDLE, REMINDER *` | `HeapFree(GetProcessHeap(), 0, p)`; always S_OK |
 | 79 | `Shell_RemoveOverlay` | 0x100157F8 | `PCWSTR` (not NULL) | RPC 34 |
 | 80 | `Shell_RequestBackstackReset` | 0x10015A10 | none | RPC 45 |
-| 81 | `Shell_RequestShutdown` | 0x100170E0 | `DWORD` | `Shell_RequestShutdownEx(x, 5)` |
+| 81 | `Shell_RequestShutdown` | 0x100170E0 | `DWORD` | `Shell_RequestShutdownEx(x, 5)`; x = 1 restart, 2 shutdown ([wpshutdown.exe](../applications/wpshutdown.md#parameters)) |
 | 82 | `Shell_RequestShutdownEx` | 0x10015518 | `DWORD, DWORD` | RPC 60 |
 | 83 | `Shell_SetAsActiveWallpaperProvider` | 0x10016148 | `DWORD *` | RPC 18 |
 | 84 | `Shell_SetCoverAutoUnlock` | 0x10015260 | `DWORD` | RPC 21 |

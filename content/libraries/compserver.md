@@ -239,7 +239,7 @@ During a Miracast session with `DisplayAlwaysOnMiracast` = 1, a timer (`CreateTi
 | 0x0C | 4 | HRESULT of the failure |
 | 0x10 | 4 | 5th argument (not set by the callers) |
 
-The driver behind `\\.\SAVER` isn't known (it isn't documented here). The callers then write to address 0 in case the IOCTL returns.
+The driver behind `\\.\SAVER` (`saver.sys`) isn't documented here. [wpsaver.exe](../applications/wpsaver.md#ioctl-0xcfc42004--crash) sends the same IOCTL (`-crashsystem`) with 0xDEADDEAD (`MANUALLY_INITIATED_CRASH1` ?) in the first field, so the buffer is probably a bug check code and 4 parameters. The callers then write to address 0 in case the IOCTL returns.
 
 ### Registry
 

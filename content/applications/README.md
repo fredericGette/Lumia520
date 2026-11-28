@@ -18,6 +18,8 @@
 [UpdateUEFIDb.exe](./updateuefidb.md)  
 [WININIT.EXE](./wininit.md)  
 [WpPerfMonServer.exe](./wpperfmonserver.md)  
+[wpsaver.exe](./wpsaver.md)  
+[wpshutdown.exe](./wpshutdown.md)  
 [WpToolsSvc.exe](./wptoolssvc.md)  
 [WpToolsWrapper.exe](./wptoolswrapper.md)  
 [WpWpr.exe](./wpwpr.md)  

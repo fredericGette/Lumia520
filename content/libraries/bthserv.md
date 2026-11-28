@@ -17,7 +17,7 @@ Service name: `BthServ` (`RegisterServiceCtrlHandlerExW`); PDB `bthserv.pdb`.
 | api-ms-win-devices-query-l1-1-1 | `DevCreateObjectQuery`, `DevCloseObjectQuery` |
 | DEVOBJ | `DevObjCreateDeviceInfoList`, `DevObjGetClassDevs`, `DevObjEnumDeviceInterfaces`, `DevObjGetDeviceInterfaceDetail`, `DevObjDestroyDeviceInfoList` |
 | ext-ms-win-bluetooth-deviceassociation-l1-1-0 (delay-load) | `DafCreateAssociationContext`, `DafCreateAssociationContextFromOobBlob`, `DafCloseAssociationContext`, `DafStartRemoveAssociation`, `DafStartEnumCeremonies`, `DafSelectCeremony`, `DafStartFinalize`, `DafMemFree` |
-| wlanapi (delay-load) | `WlanOpenHandle`, `WlanCloseHandle`, `WlanEnumInterfaces`, `WlanQueryInterface`, `WlanRegisterNotification`, `WlanFreeMemory` |
+| [wlanapi](./wlanapi.md) (delay-load) | `WlanOpenHandle`, `WlanCloseHandle`, `WlanEnumInterfaces`, `WlanQueryInterface`, `WlanRegisterNotification`, `WlanFreeMemory` |
 | api-ms-win-core-com-l1-1-1, OLEAUT32 | `CoInitializeEx`, `CoInitializeSecurity`, `CoCreateInstance`, `CoUninitialize`, `SysAllocString`, `SysFreeString`, `VariantInit`, `VariantClear` |
 | api-ms-win-service-core-l1-1-1, api-ms-win-service-management-l1-1-0, -l2-1-0 | `RegisterServiceCtrlHandlerExW`, `SetServiceStatus`, `OpenSCManagerW`, `OpenServiceW`, `CloseServiceHandle`, `QueryServiceStatusEx`, `NotifyServiceStatusChangeW` |
 | profapi | `GetBasicProfileFolderPath` |
@@ -38,12 +38,12 @@ Files used other than the static imports.
 
 | File | How | Use |
 |------|-----|-----|
-| `wlanapi.dll` | Delay-load | Current Wi-Fi channel ([Wi-Fi coexistence](#wi-fi-coexistence)) |
+| [wlanapi.dll](./wlanapi.md) | Delay-load | Current Wi-Fi channel ([Wi-Fi coexistence](#wi-fi-coexistence)) |
 | `ext-ms-win-bluetooth-deviceassociation-l1-1-0.dll` (API set, host not known) | Delay-load, presence tested first | Association endpoints of the paired devices ([Device association store](#device-association-store)) |
 | Radio of the Bluetooth stack (`BthPort`, interface `GUID_BTHPORT_DEVICE_INTERFACE`) | `CreateFileW` (path from `DevCreateObjectQuery` / CM notification, or `DevObj*` for the overlapped handle), `DeviceIoControl` | All the [IOCTLs](#ioctls), notifications |
 | `<profile folder 6>\Microsoft\Windows\Bluetooth\bthservsdp.dat` | `GetBasicProfileFolderPath(6)`, `CreateDirectoryW` of each level, `CreateFileW` / `ReadFile` / `WriteFile` | Device and SDP cache ([Device database](#device-database)) |
 | Task `Microsoft\Windows\Bluetooth\UninstallDeviceTask` | `CoCreateInstance(CLSID_TaskScheduler {0F87369F-A4E5-4CFC-BD3E-73E6154572DD}, IID_ITaskService {2FABA4C7-4DA9-4013-9697-20CC3FD40F85})`, `IRegisteredTask::Run` | Uninstalls a device ([BthServUninstallDevice](#bthservuninstalldevice)); the program of the task isn't known |
-| `wlansvc` service | `OpenServiceW`, `QueryServiceStatusEx`, `NotifyServiceStatusChangeW` | Opens the WLAN API when the service runs |
+| `wlansvc` service ([WLANSVC.DLL](./wlansvc.md)) | `OpenServiceW`, `QueryServiceStatusEx`, `NotifyServiceStatusChangeW` | Opens the WLAN API when the service runs |
 
 No process is started directly.
 

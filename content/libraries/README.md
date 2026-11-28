@@ -82,3 +82,5 @@
 [PhotosApp.Models.dll](./photosapp.models.md)  
 [Windows.Media.dll](./windows.media.md)  
 [TestDeploymentInfo.dll](./testdeploymentinfo.md)  
+[WLANAPI.DLL](./wlanapi.md)  
+[WLANSVC.DLL](./wlansvc.md)  
