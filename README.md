@@ -41,6 +41,8 @@ All about Nokia Lumia 520
 
 ## [Windows libraries](content/libraries/README.md)
 
+## [Windows registry](content/windows_registry/README.md)
+
 ## [DIY phone box](content/protections/README.md)
 
 ## [Developer device configuration](content/developer_device/README.md)

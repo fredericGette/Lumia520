@@ -2,9 +2,9 @@
 
 Client library of the Native Wi-Fi API: applications and services use it to manage Wi-Fi interfaces, networks, profiles, the hosted network / mobile hotspot and Wi-Fi Direct.  
 `WLANAPI.DLL` is a big DLL (221 184 bytes, 756 functions, with symbols). Almost every export packs its arguments and calls the WLAN AutoConfig service (`wlansvc`: [WLANSVC.DLL](./wlansvc.md)) through one of two local RPC interfaces: the full interface `winwlan` (opnums 0…111) and the low-privilege interface `winwlan_lowpriv` (opnums 0…13). The rest is done locally: notification delivery (one async RPC call kept pending per client handle), XML profile parsing and generation (MSXML 6 with the schemas of `%windir%\L2Schemas`), reason code strings, Wi-Fi Direct out-of-band pairing, and an interactive UI thread used by PLAP (pre-logon access provider) connections that shows the 802.1X / EAP dialogs requested through WNF. It also implements a COM class, `CWiFiDirectDeviceAccessCapabilityHandler`, a stub.  
-It's used by [BTHSERV.DLL](./bthserv.md#wi-fi-coexistence) (delay-load: current Wi-Fi channel for the Bluetooth / Wi-Fi coexistence). The 802.1X functions come from `OneX.DLL` and the `ext-ms-win-wlan-onexui-l1-1-0` API set, the EAP functions from `eappcfg.dll` (none of them analysed). The Wi-Fi miniport below the service is [qcwlan8930.sys](../drivers/qcwlan8930.md).
+It's used by [BTHSERV.DLL](./bthserv.md#wi-fi-coexistence) (delay-load: current Wi-Fi channel for the Bluetooth / Wi-Fi coexistence) and by the Connection Manager's Wi-Fi provider [wlancsp.dll](./wlancsp.md) (profiles, connect / disconnect, scans, ACM notifications). The 802.1X functions come from `OneX.DLL` and the `ext-ms-win-wlan-onexui-l1-1-0` API set, the EAP functions from `eappcfg.dll` (none of them analysed). The Wi-Fi miniport below the service is [qcwlan8930.sys](../drivers/qcwlan8930.md).
 
-Location on the phone: `C:\Windows\System32\WLANAPI.DLL` ? (extracted with `WLANSVC.DLL`, `WLANHLP.DLL`, `WLANMSM.DLL`, `WLANSEC.DLL`, `WLANUTIL.DLL`, `wlancsp.dll`, `WlanCountrySvc.exe` and `WlanProxyDriver.sys`; see [WLANSVC.DLL](./wlansvc.md) and [WlanProxyDriver.sys](../drivers/wlanproxydriver.md), the others aren't analysed).  
+Location on the phone: `C:\Windows\System32\WLANAPI.DLL` ? (extracted with `WLANSVC.DLL`, `WLANHLP.DLL`, `WLANMSM.DLL`, `WLANSEC.DLL`, `WLANUTIL.DLL`, [wlancsp.dll](./wlancsp.md), [WlanCountrySvc.exe](../applications/wlancountrysvc.md) and `WlanProxyDriver.sys`; see [WLANHLP.DLL](./wlanhlp.md), [WLANMSM.DLL](./wlanmsm.md), [WLANSVC.DLL](./wlansvc.md), [WLANSEC.DLL](./wlansec.md), [WLANUTIL.DLL](./wlanutil.md) and [WlanProxyDriver.sys](../drivers/wlanproxydriver.md), the others aren't analysed).  
 
 ### Imports
 
@@ -165,6 +165,8 @@ All the exports return a Win32 error code (`DWORD`) unless noted. The public fun
 | 114, 72 | `WlanInitPlapParams`, `WlanDeinitPlapParams` | 0x1000DF0C, 0x1000DEF4 | `PLAP_UI_PARAMS *` / none: set / clear the global `g_pPlapUIParams` | – |
 | 3 | `DllGetClassObject` | 0x100127DC | `REFCLSID, REFIID, LPVOID *` ([COM](#com)) | – |
 | 2 | `DllCanUnloadNow` | 0x1000D0D4 | none; `S_OK` when the object count is 0 | – |
+
+`WlanIsActiveConsoleUser`, `WlanSignalValueToBar`, `WlanSsidToDisplayName`, `WlanStringToSsid` and `WlanUtf8SsidToDisplayName` are also exported by [WLANUTIL.DLL](./wlanutil.md), as forwarders to these functions. [WLANHLP.DLL](./wlanhlp.md#exports) forwards 110 others (the non-SDK functions: PLAP, UI, WCN, metadata, radio state, WCM, low-privilege and `…Int` Wi-Fi Direct).
 
 The Wi-Fi Direct exports are thin wrappers of `…Lib` functions that make the RPC call; the `…Int` and plain names often share the same address:
 
@@ -371,7 +373,8 @@ The elements read are those of the public WLAN profile schema (`name`, `SSIDConf
 
 ### COM
 
-`DllGetClassObject` only knows the CLSID `{BB80E1F9-88D9-4F4A-9522-E99B4E796D75}` (`CWiFiDirectDeviceAccessCapabilityHandler`; other CLSIDs return `CLASS_E_CLASSNOTAVAILABLE`). The class factory (`CClassFactory`) refuses aggregation and creates the object for the IID `{CFF8BBA0-33BA-40A2-923E-8696EB28ED98}` only (a capability handler interface, with a `CheckDeviceId(IXMLDOMElement *, LPCWSTR, LPWSTR *, CapabilityHandlerCheckError *)` method). `CheckDeviceId` (0x1000C514) always returns `E_NOTIMPL` (0x80004001). The object count (`dword_1002E780`) drives `DllCanUnloadNow`.
+`DllGetClassObject` only knows the CLSID `{BB80E1F9-88D9-4F4A-9522-E99B4E796D75}` (`CWiFiDirectDeviceAccessCapabilityHandler`; other CLSIDs return `CLASS_E_CLASSNOTAVAILABLE`). The class factory (`CClassFactory`) refuses aggregation and creates the object for the IID `{CFF8BBA0-33BA-40A2-923E-8696EB28ED98}` only (a capability handler interface, with a `CheckDeviceId(IXMLDOMElement *, LPCWSTR, LPWSTR *, CapabilityHandlerCheckError *)` method). `CheckDeviceId` (0x1000C514) always returns `E_NOTIMPL` (0x80004001). The object count (`dword_1002E780`) drives `DllCanUnloadNow`.  
+Resource `REGISTRY` 100 is an ATL registrar script for another class, `WlanHlp.WlanSSODialogSink` (CLSID `{20681160-0CED-4040-A88C-A3618CD829E9}`, `InprocServer32` = `%MODULE%`, apartment), the same as in [WLANHLP.DLL](./wlanhlp.md#com); `DllGetClassObject` doesn't serve that CLSID, and `CWlanSSODialogSink` is only created internally by the [interactive UI](#interactive-ui-plap).
 
 ### Startup
 

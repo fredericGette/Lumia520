@@ -29,7 +29,7 @@ Registry values read from the **service key** `HKEY_LOCAL_MACHINE\SYSTEM\Current
 Registry values read from the **Parameters** subkey `HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\qcbluetooth\Parameters` (`WdfDriverOpenParametersRegistryKey`):  
 | Registry value | value | comment |
 |----------------|-------|---------|
-| BTDStateEnabled | 0x01 | REG_BINARY, 1 byte, default 1 (written with the default value if missing). Forced to 0 when `DynamicSwitch`≠0. Sets `IsDeviceIdleCapable` / `IsDeviceWakeCapable` in the capabilities and selects the S0-idle settings (see below). |
+| BTDStateEnabled | 0x01 | REG_BINARY, 1 byte, default 1 (written with the default value if missing). Forced to 0 when `DynamicSwitch`≠0. Sets `IsDeviceIdleCapable` / `IsDeviceWakeCapable` in the capabilities and selects the S0-idle settings (see below). Don't set it to 0 on a Lumia 520: after a reboot the radio is no longer available (see [Power management](#power-management)). |
 | BDAddr | e.g. `53 7B C7 3E 92 78` | REG_BINARY, 6 bytes. Fallback for the Bluetooth address when `BT.PROVISION` can't be read. |
 
 > [!NOTE]
@@ -120,7 +120,7 @@ Exceptions:
 
 > [!NOTE]
 > Consequence for an application sending HCI packets directly, below `BthMini` (with [wp81hcifilter.sys / wp81controldevice.sys](https://github.com/fredericGette/wp81btmon/tree/main/driver), when the IOCTLs of `BthMini` are cancelled by the filter): `BthMini` doesn't see any activity, so the child PDO goes to D2. Then an asynchronous event (e.g. _LE Connection Complete_, _Disconnection Complete_) received while the application already has a pending `IOCTL_BTHX_READ_HCI` request stays in the list until the application sends something to the controller. The response of the next HCI command then "pushes" the old event, and the response itself is delayed until the next packet.  
-> Workarounds: periodically send a harmless HCI command (e.g. _LE Read Advertising Channel Tx Power_ 0x2007, or _Read RSSI_ 0x1405 when connected), as done by [wp81BTLEtest](https://github.com/fredericGette/wp81BTLEtest). Or (not tested) set `BTDStateEnabled`=0 and reboot, which disables the S0 idle of the device and skips the D2 check.
+> Workarounds: periodically send a harmless HCI command (e.g. _LE Read Advertising Channel Tx Power_ 0x2007, or _Read RSSI_ 0x1405 when connected), as done by [wp81BTLEtest](https://github.com/fredericGette/wp81BTLEtest). Setting `BTDStateEnabled`=0 (which disables the S0 idle of the device and skips the D2 check) is **not** a usable workaround: the radio disappears after the reboot (see [Power management](#power-management)).
 
 > [!NOTE]
 > The `IOCTL_BTHX_READ_HCI` requests sent by `BthMini` before the filter starts cancelling them stay in the manual queue, ahead of the requests of the application. This probably explains why the first event received by such an application (typically the Command Complete of its first _HCI_Reset_) is never seen: it's delivered to a request of `BthMini`.
@@ -132,6 +132,9 @@ Exceptions:
 |-----------------|----------|---------|---------|-------------|-----------------|
 | ≠0 | IdleCanWakeFromS0 | D2 | True | IdleDoNotAllowUserControl | SystemManagedIdleTimeout |
 | 0 | IdleCannotWakeFromS0 | D3 | False | IdleAllowUserControl | DriverManagedIdleTimeout |
+
+> [!WARNING]
+> Tested on a Lumia 520 (2026-12-02): with `BTDStateEnabled`=`00` and a reboot, the Bluetooth radio is no longer available to the system: WinRT Bluetooth APIs fail with `0x9000000F` (no hardware, e.g. `RfcommServiceProvider.CreateAsync`). Setting the value back to `01` and rebooting restores the radio. The cause wasn't investigated.
 
 ### DynamicSwitch mode
 

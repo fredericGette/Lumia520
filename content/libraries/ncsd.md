@@ -221,7 +221,7 @@ The object has an unused method +4 (`sub_100187BC` → `sub_10027F7C`): DIAG com
 2. `sub_1001BA7C`: waits up to 5 s for the "ready" event, then calls method +0x24 of the object received in the callback (object +0x10) with the callback interface (+4), a 12-byte request `{0x12, 4, 0x30004}`, 12 and 0x12, and waits up to 5 s for the answer event. Errors: 0x5B4 (`ERROR_TIMEOUT`) "Modem timeout.", 0x490 (`ERROR_NOT_FOUND`) "PRL ID not found.", other failure "Unknown error.".
 3. The DWORD answer is formatted with `"%u"` into `PrlId`.
 
-The COM server of this CLSID and the meaning of the request aren't known (the cellular OEM extension of the radio stack ?).
+The COM server of this CLSID and the meaning of the request aren't known (the cellular OEM extension of the radio stack ?). The same object is used by [WlanCountrySvc.exe](../applications/wlancountrysvc.md#cellular-listener) to receive modem, flight mode and MCC notifications.
 
 ### IMS test mode
 

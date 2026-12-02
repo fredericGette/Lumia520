@@ -55,3 +55,15 @@ With wp81MyInfo:
 
 With wp81Sshd:  
 - Follow the installation and deployment instructions noted in the repository's README.
+
+## Suppress the SIM error dialog
+
+Without a SIM card, the phone displays this dialog at boot, above the other applications, until *close* is tapped:  
+
+![SIM error](sim_error.png)
+
+To suppress it (see [Windows registry](../windows_registry/README.md)), run this command (in an SSH session for example), then reboot the phone:  
+
+```
+reg add HKLM\Software\Microsoft\Phone\Test /v SuppressInvalidSimDialog /t REG_DWORD /d 1 /f
+```
