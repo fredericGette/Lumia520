@@ -1,3 +1,4 @@
+[AgHost.exe](./aghost.md)  
 [Alarms.exe](./alarms.md)  
 [Alarms_NoUI.exe](./alarms_noui.md)  
 [AppVerif.exe](./appverif.md)  
@@ -5,6 +6,7 @@
 [BatteryLogger.exe](./batterylogger.md)  
 [cmd.exe](./cmd.md)  
 [DateTimeCPL.exe](./datetimecpl.md)  
+[HeadlessHost.exe](./headlesshost.md)  
 [MirrorCPL.exe](./mirrorcpl.md)  
 [MobileUI.exe](./mobileui.md)  
 [mwdbgsrv.exe](./mwdbgsrv.md)  

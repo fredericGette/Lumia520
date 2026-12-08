@@ -142,7 +142,7 @@ These are the interfaces of the PacMan service object `CLSID_PMSvc` `{B9E511FC-E
 |-------|------------|----------------------------------|
 | 3 | `[in] BSTR, [out] IPMApplicationInfo2**` | `CPMEnumerationManager2::get_ApplicationInfo` (`sub_1004DE9C`) |
 | 4 | `[in] BSTR, [in] BSTR, [out] IPMTileInfo2**` | `CPMEnumerationManager2::get_TileInfo` (`sub_1009EE60`) |
-| 5 | `[in] BSTR, [out] IPMApplicationInfoEnumerator**` | ? (`sub_10064090`) |
+| 5 | `[in] BSTR, [out] IPMApplicationInfoEnumerator**` | applications of a package family name (`sub_10064090`), used by [AgHost.exe](../applications/aghost.md#application-lookup) |
 
 **IPMTileManager** `{D622EEDE-5363-41FC-91C3-88E321191A34}`
 

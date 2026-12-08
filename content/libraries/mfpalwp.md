@@ -287,7 +287,7 @@ Capture manager (0x10013FCC): critical section, list of registration objects (+0
 2. `sub_1000FDAC`: reads and subscribes to the WNF state of the category (table at 0x100137B8, 28-byte entries, one per category 0–21: `AUD` sequences 103–127, e.g. 105 = `WNF_AUD_CATEGORY_BACKGROUNDCAPABLEMEDIA`, 120 for category 17), 0x208 bytes. The callback (`sub_1000FD28`) compares the device id string (+0x08 for capture, +0x108 for render; flags at +0x00 / +0x04) with the previous one and, when it changes, recreates the audio client (`sub_1000FE4C`) and restarts it if it was started.
 3. Method 3 of the private interface starts the stream (`IAudioClient::Start`, `sub_1000FC68`).
 
-So muting is done by playing an (empty) stream of category 17, which makes the audio policy mute or pause the background audio. `MFMCPalResumeBackgroundAudio` calls method 4 (`IAudioClient::Stop`, `sub_1000FCAC`) and releases the object; it returns 1 (`S_FALSE`) if nothing was muted.
+So muting is done by playing an (empty) stream of category 17, which makes the audio policy mute or pause the background audio. `MFMCPalResumeBackgroundAudio` calls method 4 (`IAudioClient::Stop`, `sub_1000FCAC`) and releases the object; it returns 1 (`S_FALSE`) if nothing was muted. [AudiocorePalWp.dll](./audiocorepalwp.md#background-audio-stream) contains the same code, for its camera sounds.
 
 ### Mobile country code
 

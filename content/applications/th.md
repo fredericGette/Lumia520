@@ -198,4 +198,4 @@ Providers registered by the linked library code (no call path from the command-l
 | GUID | Registered by | Use |
 |------|---------------|-----|
 | `{6C52775A-44CE-44D3-B266-7400DF95FDC4}` | `sub_1045A08` ("Failed to register AppPlat perf provider 0x%08x") | AppPlat performance events |
-| `{A0B8AC98-5E7E-40BD-BE8E-96CC6061E0B5}`, `{3C42000F-CC27-48C3-A005-48F6E38B131F}`, `{F4E559CD-6639-46E0-93F8-2AC9D6D33976}` | `sub_1036C40` | ? |
+| `{A0B8AC98-5E7E-40BD-BE8E-96CC6061E0B5}`, `{3C42000F-CC27-48C3-A005-48F6E38B131F}`, `{F4E559CD-6639-46E0-93F8-2AC9D6D33976}` | `sub_1036C40` | ? (the second one is also registered by [pacmanserver.dll](../libraries/pacmanserver.md) and [AgHost.exe](./aghost.md#etw)) |

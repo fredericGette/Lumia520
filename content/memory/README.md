@@ -34,7 +34,7 @@ The values come from:
 | 0x00108000 | 0x6000 (24 KB) | 0x0010E000 | RPM message RAM. [qcpep8930.sys](../drivers/qcpep8930.md#physical-memory) maps the first 0x4000 bytes | [qccdi8930.sys](../drivers/qccdi8930.md#example-of-memory-regions), [qcpep8930.sys](../drivers/qcpep8930.md#physical-memory) |
 | 0x2A000000 | 0x40000 (256 KB) | 0x2A040000 | System IMEM. SBL1 and TrustZone run here (the SDRAM isn't ready yet). The crash dump layout uses 0x2A000000–0x2A03F000 and 0x2A03F000–0x2A04F000 | [qccdi8930.sys](../drivers/qccdi8930.md#example-of-memory-regions) |
 | 0x2A03FA94 | 4 | | MOR/PPI bytes of the TPM (`MORR`, `PCMD`, `CCMD`, `RCMD`): operation region `TPMR` of `\_SB.TPM0`, resource 0 of `\_SB.SCM0` | [qcscm8930.sys](../drivers/qcscm8930.md#acpi-memory-resources) |
-| 0x2E000000 | 0x30000 (192 KB) | 0x2E030000 | Multimedia IMEM (MM IMEM). SBL2 runs here first ? | `CONF` of [`\_SB.AMSS`](../drivers/qcamss8930.md) |
+| 0x2E000000 | 0x30000 (192 KB) | 0x2E030000 | Multimedia IMEM (MM IMEM). [SBL2](../boot/sbl2.md) runs here | `CONF` of [`\_SB.AMSS`](../drivers/qcamss8930.md) |
 | 0x2E030000 | 0x80000 (512 KB) | 0x2E0B0000 | Graphics internal memory (GMEM or GIMEM) | |
 
 ## Peripheral registers
@@ -207,6 +207,6 @@ The main memory (EBI1) starts at 0x80000000 and is 512 MB long (0x20000000, up t
 | 0x8DA00000 | 0x1800000 (24 MB) | 0x8F200000 | LPASS / ADSP image. The crash dump table of qccdi8930.sys only uses 0x8DA00000–0x8EC00000 | `CONF` of `\_SB.ADSP` ([qcadsp8930.sys](../drivers/qcadsp8930.md)), [qccdi8930.sys](../drivers/qccdi8930.md#example-of-memory-regions) |
 | 0x8F000000 | 0x700000 (7 MB) | 0x8F700000 | WCNSS (RIVA) image, entry point 0x8F001228 ([qcpil8930.sys](../drivers/qcpil8930.md)). The `CONF` of `\_SB.RIVA` only gives 0x8F200000–0x8F700000 (5 MB) | [qccdi8930.sys](../drivers/qccdi8930.md#example-of-memory-regions), [qcwcn8930.sys](../drivers/qcwcn8930.md#lumia-520-acpi-node) |
 | 0x8FB00000 | 0x300000 (3 MB) | 0x8FE00000 | Remote file system (RMTFS) shared buffer of the modem EFS, `\_SB.RFS0` ? | [qcremotefs8930.sys](../drivers/qcremotefs8930.md#shared-memory-buffer) |
-| 0x8FF00000 | 0x100000 (1 MB) | 0x90000000 | ? Dumped with the modem (`CONF` of `\_SB.AMSS`) | [qcamss8930.sys](../drivers/qcamss8930.md), [qccdi8930.sys](../drivers/qccdi8930.md#lumia-520-acpi-nodes) |
+| 0x8FF00000 | 0x100000 (1 MB) | 0x90000000 | [SBL3](../boot/sbl3.md) during the boot. Dumped with the modem (`CONF` of `\_SB.AMSS`) | [qcamss8930.sys](../drivers/qcamss8930.md), [qccdi8930.sys](../drivers/qccdi8930.md#lumia-520-acpi-nodes) |
 
 Some buffers are allocated at run time, so their address changes. Examples: the watchdog bark buffer of [qccdi8930.sys](../drivers/qccdi8930.md) (e.g. 0x9FEB6000), the shared memory of [qcq6ad8930.sys](../drivers/qcq6ad8930.md) (above 0x29000000), the buffers of [qcomavsdecoder.sys](../drivers/qcomavsdecoder.md) (0x80200000–0xC0000000) and [qcomavsencoder.sys](../drivers/qcomavsencoder.md) (above 0x29000000).

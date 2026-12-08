@@ -144,6 +144,8 @@ Watch flags (5th stack parameter, 2 for `services.exe` / `lsass.exe`): bit 0 add
 | `{76F226C3-EC14-4325-8A99-6A46348418AF}` (WMsg) | 1.0 | `ncalrpc` dynamic, object UUID `b08669ee-8cb5-43a5-a017-84fe<session id>` in the endpoint mapper, flags `RPC_IF_ALLOW_LOCAL_ONLY \| RPC_IF_ALLOW_SECURE_ONLY` | 0 `I_WMsgSendMessage`, 1 `I_WMsgkSendPSPMessage`, 2 `I_WMsgSendNotifyMessage`, 3 `I_WMsgSendReconnectionUpdateMessage` | `StartWMsgServer` (0x404B5C) in a work item, after `RPCSS` runs. Security callback `WmsgRpcSecurityCallback` |
 | `{76F226C3-EC14-4325-8A99-6A46348418AE}` (WMsgK) | 1.0 | `ncalrpc:[WMsgKRpc<LUID><session id>]` | 0 `I_WMsgkSendMessage`, 1 `I_WMsgkSendPSPMessage` | `StartWMsgKServer` (0x405188). Security callback `WmsgkRpcSecurityCallback` |
 
+The client side of InitShutdown and WindowsShutdown (`InitiateShutdown*`, `InitiateSystemShutdown*`, `AbortSystemShutdown*`, `CheckForHiberboot`) is in [a32.dll](../libraries/a32.md#shutdown).
+
 The WMsg calls go to the handlers registered by `WMsgClntInitialize`: `WMsgMessageHandler` (0x4129A0), `WMsgPSPHandler` (power state), `WMsgNotifyHandler`, `WMsgBroadcastMessageHandler`, `WMsgBroadcastNotifyHandler`.
 
 RPC clients: `{76F226C3-EC14-4325-8A99-6A46348418AF}` (WMsg of another session, `WmsgpConnect` 0x40E6C4, same object UUID scheme) and `{B2507C30-B126-494A-92AC-EE32B6EEB039}` (LogonUI, `ncalrpc` with object UUID `3BDB59A0-D736-4D44-9074-C1EE<session id>`, used by `WluiDisplayStatus`, `WluiSignalShutdown`, `WluiAbort`).

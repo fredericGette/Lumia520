@@ -22,12 +22,12 @@ Location on the phone: `C:\Windows\System32\ShellChrome.dll` ? (the analysed fil
 | NotificationQueueManager.dll | `NQM_Create`, `NQM_SendTileNotificationRequest`, `NQM_RemoveTile`, … |
 | LASS_PROXY.dll | `LASSGetLockSettings`, `LASSProcessUserAuthentication`, `LASSProcessChangeCredential`, … (PIN / password of the lock screen) |
 | policymanager.dll | `PolicyManager_GetDeviceLockPolicy_*`, `PolicyManager_GetExperiencePolicy_AllowScreenCapture`, `…_AllowCopyPaste` |
-| PhoneAudio.dll, phoneom.dll | Volume and mute, call state |
+| [PhoneAudio.dll](./phoneaudio.md), phoneom.dll | Volume and mute, call state |
 | eventsnd.dll, WINMMBASE.dll | `PlayEventSound`, `PlayEventSoundWithEventSettings`, `StopEventSounds`, `PlaySoundExW` |
 | wpSensors.dll | `SensorOpen`, `SensorStart`, `SensorGetData`, … (proximity ?) |
 | [CompClient.dll](./compclient.md) | `CaptureScreen`, `CreateCaptureScreenEvent` (screenshots, see [CaptureScreen](./compclient.md#capturescreen-0x100037ac)) |
 | ZMediaqueueClient.dll, zmedialib_client.dll, MediaService.dll | Media queue and library |
-| ARLens.dll, SpeechUXStub.dll, ChamberProf.dll, dsclient.dll, XmlLite.dll | Lens picker, Cortana toasts, chamber paths, shared files, toast XML |
+| [ARLens.dll](./arlens.md), SpeechUXStub.dll, ChamberProf.dll, dsclient.dll, XmlLite.dll | `ARLens_GetEnabled` (is the visual search lens available), Cortana toasts, chamber paths, shared files, toast XML |
 | WPCOREUTIL.dll | `SHGetKnownFolderPath`, `SHGetSpecialFolderPathW`, `ResetPhone` |
 | POWRPROF.dll, api-ms-win-power-setting | Power settings (screen timeouts) |
 | api-ms-win-devices-config, api-ms-win-core-io | `CM_Get_Device_Interface_ListW`, `DeviceIoControl` (vibrator) |
@@ -308,7 +308,7 @@ Decoded with `wnf.py`. All are well-known, system scope, version 1. `SHL` is the
 | 0x418A063EA3BDA075 | `SHL`, 52 | | Read and subscribed by `sub_1009A330` (smart cover, RPC opnum 23) |
 | 0x41970337A3BC1075 | `ZMQ`, 2 | 4 bytes | Read by `sub_1007C5CC` (`MyQueryWnfStateDword`) |
 | 0x0C900B29A3BC0875, 0x0C900B29A3BC1075, 0x0C900B29A3BC3075 | `DEVM`, 1, 2, 6 | | Subscribed by `sub_100611D0`, `sub_1003BED0`, `sub_1003BDB0` |
-| 0x41821B2CA3BF4875, 0x41821B2CA3BFE075 | `AUD`, 105, 124 | | Subscribed by `sub_1004B4CC` (audio) |
+| 0x41821B2CA3BF4875, 0x41821B2CA3BFE075 | `AUD`, 105, 124 | 124 is `WNF_AUD_VOLUME_CHANGED`, 0x20 bytes: [volume data](./phoneaudio.md#volume-data) | Subscribed by `sub_1004B4CC` (audio) |
 | 0x41841D28A3BC9075 | `ESB`, 18 | | Subscribed by `sub_1003BFB4` and `sub_1004B4CC` |
 | 0x13920028A3BC0875 | `ENTR`, 1 | | Subscribed by `sub_1004D7C8` (with `RegNotifyChangeKeyValue` on `Settings\Lock`) |
 | 0x41C6193FA3B96875 | `RW`, 173 | 8 bytes: do not disturb | Queried by `sub_10061238`, as in ShellChromeAPI.dll |
@@ -323,8 +323,8 @@ Main keys, all under `HKEY_LOCAL_MACHINE` (strings of the binary, not all follow
 | Key | Values |
 |-----|--------|
 | `Software\Microsoft\Shell\LockAppSettings`, `…\OverlayAppSettings` | `LockAppAumId`, `OverlayAppAumId`, `ProductId`, `DisplayName`, `IconPath`, `OverlayTaskSwitcherResumeApp(Args)` |
-| `Software\Microsoft\Shell\Timeouts` | `ACUserIdle`, `DCUserIdle`, `LockUserIdle`, `PasswordTimeout`, `DisableNever`, `TestScreenTimeoutOverride`, `TestInLockTimeoutOverride` |
-| `Software\Microsoft\Shell\Lock`, `Software\Microsoft\Settings\Lock` | `EnablePacManMock`, `UnlockTickCount`, `PasswordInputLang`, … (watched with `RegNotifyChangeKeyValue`) |
+| `Software\Microsoft\Shell\Timeouts` | `ACUserIdle`, `DCUserIdle`, `LockUserIdle`, `PasswordTimeout`, `TestScreenTimeoutOverride`, `TestInLockTimeoutOverride` |
+| `Software\Microsoft\Shell\Lock`, `Software\Microsoft\Settings\Lock` | `EnablePacManMock`, `UnlockTickCount`, `PasswordInputLang`, `DisableNever` (`Settings\Lock`, read by `sub_1004DB18`, see [Windows registry](../windows_registry/README.md)), … (watched with `RegNotifyChangeKeyValue`) |
 | `Software\Microsoft\Shell\Wallpaper` (+ `\Backup`), `…\OEM\Wallpaper` | See [Wallpaper](#wallpaper) |
 | `Software\Microsoft\Shell\OEM\SmartCoverSettings` | `AutoUnlock` |
 | `Software\Microsoft\Shell\NavigationBar` | `SoftwareModeEnabled`, `IsUserManaged`, `IsDoubleTapOffEnabled`, `IsBurnInProtection*`, `Color`, `IsAutoHideEnabled`, `IsSwipeUpToHideEnabled`, `IsHintEnabled` |

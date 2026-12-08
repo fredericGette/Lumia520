@@ -299,7 +299,7 @@ Subscribed by `ShellEvents::Init` (`gc_rgEventInfo`, callback `ShellEventsWNFCal
 | OS | `WNF_OS_BATTERY_PERCENTAGE_REMAINING` (0x41C61D22A3BC1875), `WNF_OS_BATTERY_STATE` (…2075), `WNF_OS_BATTERY_STRENGTH` (…1075), `WNF_OS_BATTERY_AC_ONLINE` (…2875), `WNF_OS_USER_PRESENCE` (…3075), `WNF_OS_MONITOR_ON` (…3875), `WNF_OS_BATTERY_SAVINGS_STATE` (…4075), `WNF_OS_USB_CHARGER_WEAK_SHOW` (…B075), `WNF_OS_USB_DEVICE_STATE` (…C075) (both published by [ufx01000.sys](../drivers/ufx01000.md#state-machine-events)) |
 | Others | `WNF_BLTH_BLUETOOTH_STATUS` (0x0992022FA3BC0875), `WNF_LFS_STATE` (0x41950821A3BC0875, location), `WNF_MS_PLAYING_COUNT` (0x41C61D20A3BC2075), `WNF_RW_DO_NOT_DISTURB_MODE` (0x41C6193FA3B96875), `WNF_DU_FEATUREDISCOVERY_COMPLETE` (0x41C61B29A3BC7875) |
 
-`gc_rgEventInfoAwakeOnlySubscribe` (only while the screen is on ?): `WNF_WIFI_CONNECTION_STATUS` (0x0880073AA3BC0875), `WNF_CNET_RADIO_ACTIVITY` (0x1583002EA3BC0875, published by [netact.sys](../drivers/netact.md)).
+`gc_rgEventInfoAwakeOnlySubscribe` (only while the screen is on ?): `WNF_WIFI_CONNECTION_STATUS` (0x0880073AA3BC0875, published by [WiFiConnSvc.dll](../libraries/wificonnsvc.md#wifiuxplugin)), `WNF_CNET_RADIO_ACTIVITY` (0x1583002EA3BC0875, published by [netact.sys](../drivers/netact.md)).
 
 Also subscribed: `WNF_DEVM_PROVISIONING_COMPLETE` (0x0C900B29A3BC0875, `WaitForProvisioning`), `WNF_CELL_SYSTEM_CONFIG` (0x0D8A0B2EA3BCA475), the storage states of `StorageStateHandler::GetEvents` (built at run time).
 
