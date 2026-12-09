@@ -27,6 +27,8 @@ All about Nokia Lumia 520
 
 ## [Boot](content/boot/README.md)
 
+## [UEFI modules](content/uefi_modules/README.md)
+
 ## [Physical Memory Mapping](content/memory/README.md)
 
 ## [Bluetooth stack](content/bluetooth/README.md)

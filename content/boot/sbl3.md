@@ -287,6 +287,7 @@ The boot log is sent to the UART of GSBI5 (`0x16440000`, apparently GPIO 22–25
 
 - [Boot](./README.md) — the overall boot chain.
 - [SBL2](./sbl2.md) — the previous stage, which loads SBL3.
+- [UEFI](./uefi.md) — the next stage, loaded by SBL3.
 - [TZ (TrustZone)](./tz.md) — the secure monitor SBL3 calls for milestones and fuse blowing.
 - [Emergency programmer](./programmer.md) — the program uploaded over USB in EDL mode.
 - [Unlock the bootloader](../unlock_bootloader/Readme.md) — the "engineering" SBL3.

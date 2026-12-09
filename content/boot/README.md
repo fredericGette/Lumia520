@@ -66,6 +66,7 @@ The addresses of these memories are in [Physical Memory Mapping](../memory/READM
 - [SBL1 (Secondary Bootloader 1)](./sbl1.md) — the first bootloader loaded from eMMC; brings up the clocks and eMMC, then loads and starts SBL2. Can also charge a weak battery.
 - [SBL2 (Secondary Bootloader 2)](./sbl2.md) — runs on the Krait processor; initializes the SDRAM, then loads TrustZone, the RPM firmware and SBL3.
 - [SBL3 (Secondary Bootloader 3)](./sbl3.md) — runs from the SDRAM, authenticates and loads the UEFI. Has a [download mode](./sbl3.md#download-mode) to dump the RAM. Generates the [quick vibration](./sbl3.md#vibration-at-start-up) at start-up.
+- [UEFI](./uefi.md) — the Nokia/Qualcomm EDK2 firmware loaded by SBL3: a signed firmware volume with the Qualcomm drivers and the Nokia boot manager, flashing and phone info applications. Chooses between the MainOS and the flashing mode.
 
 ## TrustZone
 

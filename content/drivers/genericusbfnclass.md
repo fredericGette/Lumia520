@@ -209,7 +209,7 @@ Key `Control\USBFN\Configurations\RetailConfig`:
 | InterfaceList | `NCSd` | REG_MULTI_SZ |
 | MSOSCompatIdDescriptor | `28 00 00 00 00 01 04 00 01 00 00 00 00 00 00 00 00 01 57 49 4E 55 53 42 00 00 00 …` | 40 bytes: dwLength 0x28, bcdVersion 0x0100, wIndex 4, bCount 1; function: bFirstInterfaceNumber 0, reserved 0x01, compatibleID `WINUSB`, no subCompatibleID. Merged with the compat IDs of `Default` by [usbfnclx.sys](./usbfnclx.md#registry) |
 
-On the PC, NCSd is therefore bound to WinUSB and opened with the device interface `{7eaff726-34cc-4204-b09d-f95471b873cf}`; the protocol on its two bulk pipes is JSON-RPC 2.0, one message per bulk transfer (at most 16 KB, no framing), see [ncsdsvc.exe](../applications/ncsdsvc.md#main-loop) and [Ncsd.dll](../libraries/ncsd.md#processrequest-sub_1000d974-vtable-0xfc).
+On the PC, NCSd is therefore bound to WinUSB and opened with the device interface `{7eaff726-34cc-4204-b09d-f95471b873cf}`; the protocol on its two bulk pipes is JSON-RPC 2.0, one message per bulk transfer (at most 16 KB, no framing), see [ncsdsvc.exe](../applications/ncsdsvc.md#main-loop) and [Ncsd.dll](../libraries/ncsd.md#processrequest-sub_1000d974-vtable-0xfc). The UEFI boot manager [NokiaBootMgrApp](../uefi_modules/nokiabootmgrapp.md#usb-interface) declares the same `DeviceInterfaceGUID` in its Microsoft OS descriptor (VID `0x0421`, PID `0x066E`), with its own `NOK…` binary protocol.
 
 ### Interface GUID
 

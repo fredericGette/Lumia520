@@ -372,7 +372,7 @@ Read with [IOCTL 0x9C4124A4](../drivers/nokia_sec_driver.md#ioctl-0x9c4124a4--no
 
 | Variable | Size | Used by |
 |----------|------|---------|
-| `ManufacturingState` | 500 | `NPETSEC_ReadManufacturingData` (size must be 500, "Manufacturing data content size not 500 bytes."), `NPETSEC_WriteManufacturingData` |
+| `ManufacturingState` | 500 | `NPETSEC_ReadManufacturingData` (size must be 500, "Manufacturing data content size not 500 bytes."), `NPETSEC_WriteManufacturingData`. Also read and written over USB by the UEFI boot manager ([`NOKXBR`/`NOKXBW`](../uefi_modules/nokiabootmgrapp.md#nokxbr--read-manufacturingstate)) |
 | `NokiaUefiStartFlag` | 4 | Boot mode hint of `NPETSEC_RebootDevice` |
 | `FfuConfigurationOptions` | ? | `NPETSEC_GetFfuConfigOptions` (`sub_100047C8`): `*writeNviFull` = 1 if the value contains `"WriteNvi: Full"` (`strstr`). `NPETSEC_ClearFfuConfigOptions` (`sub_10004A90`) reads it and writes it back (exact change ?) |
 | `PermanentStorage` | 20 | `NPETSEC_PermanentDataItem*` (`sub_10010FB4`, `sub_10011334`), only item 0 ("Permanent storage size in uefi is not correct.") |
@@ -396,7 +396,7 @@ Value: 2 = variable empty, 4 = matches the production file, 3 = matches the R&D 
 
 `NPETSEC_RebootDevice(mode, method)` (the values sent by [Ncsd.dll](./ncsd.md#setdevicemode)):
 
-1. Boot mode hint (`sub_10013980`): mode 0 → `'N'`, 1 → `'S'`, 2 → `'Y'`, 3 → `'Z'`, 4 → no hint, other → 30002 "Unknown boot mode encountered.". The character is written to `C:\efiesp\nokia_uefi_start_flag.txt` and to the UEFI variable `NokiaUefiStartFlag` (Nokia GUID, 4 bytes). With Ncsd's modes, `'S'` is the flash mode, `'Y'` the test mode and `'Z'` the power off ?
+1. Boot mode hint (`sub_10013980`): mode 0 → `'N'`, 1 → `'S'`, 2 → `'Y'`, 3 → `'Z'`, 4 → no hint, other → 30002 "Unknown boot mode encountered.". The character is written to `C:\efiesp\nokia_uefi_start_flag.txt` and to the UEFI variable `NokiaUefiStartFlag` (Nokia GUID, 4 bytes). The UEFI [NokiaBootMgrApp](../uefi_modules/nokiabootmgrapp.md#start-flag) reads both at the next boot: `'S'` starts the flashing mode (`NokiaFlashApp`), `'Y'` sets `MMOSBootFlag` (test mode, MMOS), `'Z'` powers off, `'N'` does nothing
 2. Flushes the volumes `C:\EFIESP\`, `C:\DPP\`, `C:\Data\` and `\\.\C:` (`sub_100140CC`), and the modem file system (EFS2 sync, `sub_1001CCD0`).
 3. Method (`sub_10013D74`):
 

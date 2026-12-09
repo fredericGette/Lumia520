@@ -104,7 +104,7 @@ A table is a package of n ≥ 2 packages of 6 integers, parsed by `sub_401354` i
 | 4 | Charging voltage after the first termination (0 = same as field 2) ? |
 | 5 | Battery voltage below which charging restarts after the termination (0 = use field 2) ? |
 
-The current entry follows the battery temperature (`BATT_THERM` + 273), with the bounds of the neighbouring entries as hysteresis.
+The current entry follows the battery temperature (`BATT_THERM` + 273), with the bounds of the neighbouring entries as hysteresis. The UEFI charger [ChargerDxe](../uefi_modules/chargerdxe.md#temperature-tables) uses the same kind of table (5 fields, the fifth a flag) before Windows starts.
 
 ### Lumia 520 ACPI node
 

@@ -164,6 +164,72 @@ The PIL (`tzbsp_pil_*`, the `Initializing PIL` path) is how the non-secure world
 
 `tzbsp_ssd_*` decrypt signed/encrypted images using the metadata XML embedded in the image (`<SSD_METADATA>`, `<IMG_ENC_ALGO>AES-128-ENCRYPT`, `<IEK_ENC_ALGO>RSA-2048`, `<MD_SIG_ALGO>`/`SHA-256`…). The keys are driven through the hardware crypto engine (CE) channels `CHAN_CE1_IN_TZ`, `CHAN_CE2_OUT_TZ`, etc.
 
+#### Content of the `SSD` partition: the SSD keystore
+
+The [`SSD` partition](../windows_partitions/README.md) is 16 KiB (sectors `0x7000`–`0x701F`). It holds the **SSD keystore**: the RSA keys TrustZone uses to check and decrypt SSD images. [SBL3](./sbl3.md) (`boot_load_ssd_partition`) copies its first `0x2000` bytes to `0x8F702000`, and TrustZone reads the keystore from that copy.
+
+In an `SSD.img` extracted from an FFU, the partition is **all zeros**. On a real phone it isn't empty, because the keystore is encrypted on the device with a key that belongs to that phone (see [Encryption](#encryption)).
+
+##### Layout
+
+The layout is fixed by two tables in TZ: start sector `dword_2A029CCC` = `{0, 1, 4, 5, 6}` and sector count `dword_2A029CE0` = `{1, 3, 1, 1, 1}`. That makes 5 slots of 512-byte sectors. `sub_2A012B82` registers a keystore buffer, and refuses it if it is shorter than `0xE00` bytes (7 sectors). `sub_2A012C4C` reads a slot and `sub_2A012C08` writes one.
+
+| Slot | Offset | Sectors | Content |
+|---:|---|---:|---|
+| 0 | `0x000` | 1 | Header: 16-bit **pair count** `N` |
+| 1 | `0x200` | 3 | Key of pair 1 |
+| 2 | `0x800` | 1 | Key ID of pair 1 |
+| 3 | `0xA00` | 1 | Key of pair 2 |
+| 4 | `0xC00` | 1 | Key ID of pair 2 |
+
+Slots 1 to 4 are records with the same layout:
+
+| Offset | Size | Content |
+|---|---|---|
+| `0x00` | 2 | Plaintext length `L` (little-endian) |
+| `0x02` | 16 | AES IV |
+| `0x12` | `L + 16 − (L & 0xF)` | AES-128-CBC ciphertext of the plaintext with PKCS#7 padding. Always at least one padding byte, at most `0x4EE` bytes |
+
+A retail Lumia 520 has `N = 2`, so all four records are used, and 1,701 bytes are non-zero:
+
+| Slot | `L` | Stored size | Plaintext (from how TZ reads it) |
+|---:|---|---|---|
+| 1 | `0x4C2` (1218) | `0x4E0` | RSA-2048 private key, DER PKCS#8 |
+| 2 | `0x20` (32) | `0x40` | Key ID of the private key |
+| 3 | `0x126` (294) | `0x140` | RSA-2048 public key, DER `SubjectPublicKeyInfo` |
+| 4 | `0x20` (32) | `0x40` | Key ID of the public key |
+
+##### How the keys are used
+
+The decrypted keystore is searched by key ID. TZ walks the ID slots (2, 4, …), compares the first 32 bytes of each with an ID from the image's metadata XML, and on a match reads the key from the slot just before. Both IDs are base64 in the XML and decode to 32 bytes:
+
+| Function | ID compared with | Bytes taken from the key's plaintext | What it is |
+|---|---|---|---|
+| `sub_2A00842C` (from `sub_2A0085AA`) | `<IEK_ENC_PUB_KEY_ID>` (metadata context `+0x21`) | 256 bytes at offset 37 (or 38 if byte 37 is `00`) and 256 bytes at offset 303 (or 304) | Modulus `n` and private exponent `d` of a PKCS#8 RSA-2048 key. Used to RSA-decrypt `<IEK_CIPHER_VALUE>`, the image encryption key (IEK). `sub_2A00887E` then loads the IEK into the AES engine |
+| `sub_2A00829C` (from `sub_2A0086FE`) | `<MD_SIG_OEM_PUB_KEY_ID>` (metadata context `+0x278`) | 256 bytes at offset 33 and 3 bytes at offset 291 | Modulus `n` and exponent `e` (`01 00 01`) of a 294-byte RSA-2048 `SubjectPublicKeyInfo`. Used to check `<MD_SIGNATURE>` |
+
+These offsets only work for exactly those DER encodings, which also explains the lengths 1218 and 294 in the dump.
+
+##### Encryption
+
+Both directions call the same AES routine, `sub_2A0075DA(iv, in, len, out, direction)`. It sets up a CE cipher context with algorithm 0 (AES-128), mode 1 (CBC) and the 16-byte IV. It sets the **key parameter to `NULL`, which raises the context's "no software key" flag** (byte 139). So the keystore is never encrypted with a key stored in the image. The engine supplies the key, which is presumably the per-device key derived from the Secret Hardware Key (`TZ HW Crypto key derived from SHK`). The step inside the CE driver that picks that key hasn't been traced. Because of this hardware key, the encrypted keystore only works on the phone that wrote it, and an FFU can't ship one.
+
+**Encrypting**: `tzbsp_ssd_encrypt_keystore` (command `0x1c02`, `sub_2A004772` → `sub_2A008B36`):
+
+1. The normal world passes a pointer and a length (2 words). The buffer must start with the 8-byte magic `ssdksimg`, followed by the plaintext keystore in the layout above.
+2. TZ registers the buffer just after the magic and reads `N` from slot 0.
+3. For each slot 1 … `2N`, it reads `L`, rejects a padded length above `0x4EE`, and gets a fresh random IV from `tzbsp_prng_getdata`. It adds PKCS#7 padding, encrypts the record in place and writes it back.
+4. It returns the buffer pointer advanced by 8 and the length reduced by 8. That is the encrypted keystore, ready for the normal world to write to the `SSD` partition.
+
+Which normal-world component calls `0x1c02` and writes the partition (a provisioning tool, or the MainOS on first boot) hasn't been traced.
+
+**Decrypting**: `sub_2A008A16` → `sub_2A008946`. This happens once, on the first SSD request:
+
+- `tzbsp_ssd_decrypt_img_ns` / `sub_2A0045DC`, or `tzbsp_ssd_parse_md_xml` / `sub_2A00445C`, for a buffer that starts with `tzssdimg`.
+- `sub_2A00483E` (the PIL path), for an ELF whose metadata segment starts with `<?xml`.
+
+Each of these first protects `0x8F702000`–`0x8F704000` with the XPU (`tzbsp_exec_protect_memory2`). Then it registers that SBL3 copy as the keystore and decrypts records 1 … `2N` in place, with the IV at record `+0x02` and the ciphertext at `+0x12`. The one-shot flag `byte_2A02947C` is then cleared. From that point the plaintext keys exist only in memory that only TrustZone can reach.
+
 ### Secure channel and crypto
 
 `tzbsp_secure_channel_*` set up an authenticated, replay-protected channel (the `tzbsp_secure_channel_init`, `tzbsp_secure_message`, `tzbsp_authenticate_decrypt_message` error strings around `0x2A00C9xx`–`0x2A00D0xx`). Keys are derived from the hardware (`TZ HW Crypto key derived from SHK` — the Secret Hardware Key), via `CeML*` cipher calls and a KDF (`tzbsp_prng_getdata_syscall` for the RNG).

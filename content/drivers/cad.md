@@ -21,7 +21,7 @@ Only when a kernel debugger is enabled (`KdDebuggerEnabled`), sub_10002470 reads
 DPP files (only their existence is tested, `ZwOpenFile`), read once in `EvtDriverDeviceAdd`:  
 | File | Effect |
 |------|--------|
-| `C:\Dpp\Microsoft\UsbNoCurrentDraw.txt` | "Disabling USB charging based on DPP file": USB sources are always forwarded with MaxCurrent 0 (and no charger id), the KD source is disabled, [IOCTL 0x29C4C4](#ioctl-0x29c4c4--get-usb-charging-disabled) returns 1 |
+| `C:\Dpp\Microsoft\UsbNoCurrentDraw.txt` | "Disabling USB charging based on DPP file": USB sources are always forwarded with MaxCurrent 0 (and no charger id), the KD source is disabled, [IOCTL 0x29C4C4](#ioctl-0x29c4c4--get-usb-charging-disabled) returns 1. Before Windows, the UEFI driver [ChargerDxe](../uefi_modules/chargerdxe.md#files) reads the same file (`fs0:\Microsoft\USBNoCurrentDraw.txt`) and then doesn't charge at all |
 | `C:\Dpp\Microsoft\UsbKdMaxCurrent500mA.txt` | KD source = 500 mA instead of 900 mA ("Limiting KD power draw over USB to 500mA / 900mA") |
 
 GUID of the ETW provider:  
