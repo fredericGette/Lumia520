@@ -18,6 +18,6 @@ The HACK partition is placed in the last sector of the partition SBL1 with a siz
 The new "type GUID" and "GUID" of the partition SBL2 are 0x74 16 times.  
 The partition table is rewritten with these new information.  
 
-How this works is explained in [SBL1](../boot/sbl1.md#how-the-wpinternals-hack-partition-works): on a secure-boot phone SBL1 finds the `SBL2` image **by its type GUID**. Moving that GUID onto the 1-sector `HACK` partition makes the lookup resolve to `HACK`; the bounded read of the full `SBL2` image from a single sector fails, so SBL1 drops into **EDL mode**. Because only the partition table is changed (the real `SBL2` is untouched), the break is recoverable, and WPInternals uses that EDL mode to upload its own emergency programmer and continue the unlock.  
+How this works is explained in the [wpi README](https://github.com/fredericGette/wpi#the-hack-partition): on a secure-boot phone SBL1 finds the `SBL2` image **by its type GUID**. Moving that GUID onto the 1-sector `HACK` partition makes the lookup resolve to `HACK`, and the payload flashed into `HACK` clears SBL1's `GlobalIsSecurityEnabled` flag so the patched `SBL2`/`SBL3` are loaded without signature checks.  
 
 And optionally, the content of the SBL3 partition is rewritten with an "engineering" version of this partition to activate the "mass storage" mode.  

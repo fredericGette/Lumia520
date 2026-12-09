@@ -27,9 +27,9 @@ The file is a standard Qualcomm MSM8x30 boot image: an 80-byte header, the code+
 | padding | `0x18480`–`0x177000` | — | `0xFF` fill |
 
 > [!NOTE]
-> The preamble before the header (`0x0`–`0x2800`) repeats the code word `D1 DC 4B 84` at offsets `0`, `0x800`, `0x1000` and `0x1800` with `0xFF` padding. The header the PBL parses is the one at `0x2800`.
+> The preamble before the header (`0x0`–`0x2800`) contains four identical 12-byte blocks at offsets `0`, `0x800`, `0x1000` and `0x1800`: the code word `0x844BDCD1`, the magic `0x73D71034` and a third word `0x7D0B435A`. Everything else is `0xFF` padding, including the `0x800` bytes at `0x2000`. The header the PBL parses is the one at `0x2800`.
 
-At run time the image also uses RAM outside the loaded range: the `.bss` (`0x2A014330`–`0x2A0199FC`), a boot-log buffer (`0x2A01FBC0`–`0x2A020000`) and an IMEM area shared with later stages around `0x2A03F000`. The stack for every ARM mode is set to `0x2C000` (top of the first 176 KB of IMEM).
+At run time the image also uses RAM outside the loaded range: the `.bss` (`0x2A014330`–`0x2A0199FC`), a boot-log buffer (`0x2A01FBC0`–`0x2A020000`) and an IMEM area shared with later stages around `0x2A03F000`. The stack for every ARM mode is set to `0x2C000`. This is an absolute address in the **RPM code RAM** (`0x20000`–`0x44000`, 48 KB above its base), not in System IMEM. SBL1 also uses the same RAM for its [hand-off stub and mailbox](#hand-off-to-sbl2).
 
 ### Boot image header (`0x2800`)
 
@@ -38,6 +38,8 @@ At run time the image also uses RAM outside the loaded range: the `.bss` (`0x2A0
 | 0x00 | `0x844BDCD1` | Code word |
 | 0x04 | `0x73D71034` | Magic |
 | 0x08 | `0xFFFFFFFF` | Image id (unused here) |
+| 0x0C | `0xFFFFFFFF` | Unknown / reserved |
+| 0x10 | `0xFFFFFFFF` | Unknown / reserved |
 | 0x14 | `0x00002850` | Image source offset in the file |
 | 0x18 | `0x2A000000` | Image destination / load address |
 | 0x1C | `0x00015C30` | Image size (code + signature + certificates) |
@@ -46,6 +48,9 @@ At run time the image also uses RAM outside the loaded range: the `.bss` (`0x2A0
 | 0x28 | `0x00000100` | Signature size (256 bytes, RSA-2048) |
 | 0x2C | `0x2A014430` | Certificate chain pointer |
 | 0x30 | `0x00001800` | Certificate chain size |
+| 0x34 | `0x00000001` | Unknown |
+| 0x38 | `0x00000001` | Unknown |
+| 0x3C–0x4F | `0xFF`… | Unused |
 
 ### Certificate chain
 
@@ -68,7 +73,7 @@ The chain is the same Nokia bootloader attestation family as the programmer. The
 
 `start` (`0x2A000000`, the entry point):
 
-1. Sets the stack pointer for each ARM mode (SVC, FIQ, IRQ, Abort, Undefined, System) to `0x2C000`, with interrupts masked.
+1. Sets the stack pointer for each ARM mode (SVC, FIQ, IRQ, Abort, Undefined, System) to `0x2C000` (in the RPM code RAM), with interrupts masked.
 2. Branches to `sbl1_main_ctl`.
 
 `sbl1_main_ctl` (`0x2A00F52C`) is the SBL1 main control:
@@ -117,7 +122,7 @@ Between the two lists the loader reads the next image (`"SBL2 Image Loaded"`) th
 
 With a **USB charger**, `sub_2A008A70` starts the USB stack and checks the port type:
 
-- **It returns 0** (for example port type 7): SBL1 lowers the weak battery threshold to 3.4 V, sets the charge current to 325 mA and the USB input limit to 500 mA, then enables the charger (`sub_2A008FBC(1)`). It polls every 500 ms until the battery is no longer weak, disables the charger (`sub_2A008FBC(0)`) and continues booting. If the cable is unplugged, it shuts down.
+- **It returns 0** (the port type is 7, or the USB stack fails to start; type 8 means "detect the port type now", through `sub_2A00EF00`): SBL1 lowers the weak battery threshold to 3.4 V, sets the charge current to 325 mA and the USB input limit to 500 mA, then enables the charger (`sub_2A008FBC(1)`). It polls every 500 ms until the battery is no longer weak, disables the charger (`sub_2A008FBC(0)`) and continues booting. If the cable is unplugged, it shuts down.
 - **Otherwise**: SBL1 continues booting without entering this loop, even with a weak battery.
 
 With a **DC charger**, the threshold (3.4 V) and the charge current (325 mA) are the same. SBL1 shuts down if the charger or the battery is removed.
@@ -150,9 +155,9 @@ Each entry is then one CRLF-terminated line: a **1-char log type**, `" - "`, an 
 - **`B`** (`boot_log_message`) — absolute time since boot, e.g. `"SBL1, Start"`, `"Image Load, Start"`.
 - **`D`** (`boot_log_delta_time` / `boot_log_stop_timer`) — a delta since the matching start marker, e.g. `"sbl1_hw_init, Delta"`, `"SBL2 Image Loaded, Delta"`.
 
-The timestamp comes from `boot_get_time()`, which scales the ~32.768 kHz slow-clock ticks by 30.5 to get microseconds. Entries are appended through `boot_log_ram_put_string` (a `memcpy` into the buffer that advances the write pointer); when the buffer fills, the write pointer wraps back to the start (hence the ` OVERFLOW` marker), so it is a lossy ring.
+The timestamp comes from `boot_get_time()`, which scales the ~32.768 kHz slow-clock ticks by 30.5 to get microseconds. Entries are appended through `boot_log_ram_put_string` (a `memcpy` into the buffer that advances the write pointer); when the buffer fills, the write pointer wraps back to the start and an ` OVERFLOW` marker is written, so it is a lossy ring.
 
-Besides living in IMEM, the log can be streamed out with `boot_log_jtag_dump_buffer` → `boot_jtag_term_putc`, which emits characters one at a time over the **ARM CP14 debug comms channel (DCC/ITM)** to an attached JTAG debugger — but only when a debug-enable bit is set, so on a production phone nothing is streamed and the log simply persists in IMEM.
+Besides living in IMEM, the log can be streamed out with `boot_log_jtag_dump_buffer` → `boot_jtag_term_putc`, which emits characters one at a time over the **ARM CP14 debug comms channel (DCC)** to an attached JTAG debugger — but only when a debug-enable bit is set, so on a production phone nothing is streamed and the log simply persists in IMEM.
 
 The sequence of markers SBL1 writes mirrors the [start-up](#start-up) flow:
 
@@ -180,7 +185,7 @@ SBL1 carries a full eMMC read path used to locate and load SBL2:
 **SBL1 can't load SBL2 from the microSD card**, wherever SBL1 itself was loaded from. Its block layer is generic, and `blockdev_sd_driver_init` (`0x2A002A7C`) registers four slots, `/hdev/sdc1` (slot 0, eMMC) to `/hdev/sdc4`, the microSD card being `/hdev/sdc3` (slot 2, controller `0x12180000`). But:
 
 - **Only slot 0 is enabled.** The slot table at `0x2A014148` contains `0x21` for slot 0 and 0 for the others. `hotplug_init` resets each device (`blockdev_reset` → `sub_2A002D94`), which fails when `sdcc_slot_has_support` (`0x2A0126B4`) doesn't find the slot enabled: the device is never opened and its partitions are never read.
-- **Only embedded devices are searched.** `sub_2A005D18` passes 0 as 2nd parameter to the `hotplug_open_device_by_*` functions, so `hotplug_iter_goto_next_device` (`0x2A007AF8`) skips the devices which are not *embedded*. This flag comes from bit 0 of the same table.
+- **Only embedded devices are searched.** `sub_2A005D18` passes 0 as 2nd parameter to the `hotplug_open_device_by_*` functions, so `hotplug_iter_goto_next_device` (`0x2A007AF8`) skips the devices which are not *embedded*. This flag comes from bit 0 of the same table. (The 1st parameter is 1 when `boot_pbl_get_flash_type()` returns 4 or 5, and 0 otherwise.)
 
 Whether the **PBL** can load SBL1 from the microSD card is **not confirmed**: this is decided by the Boot ROM, which has not been dumped. [unbrick_8960](https://github.com/jareddantis/unbrick_8960) mentions an SD boot mode on the related MSM8960/MSM8930/APQ8064, but nothing shows that it is enabled on the Lumia 520. The SBL1 on the card would still have to be signed by Nokia.
 
@@ -188,7 +193,12 @@ The [emergency programmer](./programmer.md#no-access-to-the-microsd-card) is lim
 
 ### Embedded partition type GUIDs
 
-Each image SBL1 loads is resolved from a 20-byte **descriptor** (table at `0x2A014004`): byte 0 is an **MBR partition type**, bytes 1–`0x13` a **GPT type GUID**. `sub_2A005D18` picks the path from the descriptor — if bytes 1–`0x13` are all zero it matches by MBR type (`hotplug_open_device_by_partition_type`), otherwise by GPT type GUID (`hotplug_open_device_by_gpt_partition_type`) — and takes the **first** partition in the hotplug list that matches.
+Each image SBL1 loads is resolved from a 20-byte **descriptor** (table at `0x2A014004`). `sub_2A005D18` picks the lookup path from it, then takes the **first** partition in the hotplug list that matches:
+
+- **MBR mode**: bytes 1–`0x13` are all zero. Byte 0 is the **MBR partition type** (`hotplug_open_device_by_partition_type`).
+- **GUID mode**: otherwise. Bytes 0–`0x0F` are the 16-byte **GPT type GUID**, compared with `memcmp(…, 0x10)` (`hotplug_open_device_by_gpt_partition_type`). Bytes `0x10`–`0x13` are ignored.
+
+`sub_2A004A6C` builds the GUID descriptors by copying 20 bytes from the GUID constants at `0x2A013D14` (`SBL2`) and `0x2A013D24` (`SSD`). These are packed back to back, so the last 4 bytes of each descriptor are whatever follows the GUID (the start of the `SSD` GUID, or `51 00 00 00`). Only the first 16 bytes are used.
 
 The first init procedure (`sub_2A004A6C`) fills the `SBL2` and `SSD` descriptors, choosing the source by a flag in the PBL flash-shared-data block (`+0x40`, secure vs. non-secure boot):
 
@@ -201,14 +211,7 @@ So **with secure boot enabled — the retail case — SBL1 finds `SBL2` by its t
 
 #### How the WPInternals `HACK` partition works
 
-This GUID lookup is exactly what the [WPInternals unlock](../unlock_bootloader/Readme.md) abuses. It rewrites the real `SBL2` partition's type GUID to `0x74`×16 and creates a 1-sector `HACK` partition carrying the original `SBL2` type GUID, placed in the last sector of the `SBL1` partition.
-
-On a **secure-boot** phone, SBL1 then resolves `SBL2` by type GUID and the only match is the 1-sector `HACK` partition (the real `SBL2` no longer carries the GUID). Reads are bounded to the partition size: `hotplug_dev_read` returns `-305` for any offset+length past the end, so reading the full `SBL2` image (`0xBB8` sectors) from the 1-sector `HACK` fails at once. The load fails, and SBL1's [error handler](#error-handling) forces the PBL into **EDL mode**.
-
-That drop into EDL is the point, not a side effect: only the GPT is changed, the real `SBL2` bytes are untouched, so the break is **recoverable**. WPInternals uses the EDL mode to upload its own signed [emergency programmer](./programmer.md) and carry on the unlock (flashing the [engineering SBL3](./sbl3.md#engineering-version), …). The manipulation only affects the secure-boot code path; with secure boot off, SBL1 finds `SBL2` by MBR type and the GUID change is irrelevant.
-
-> [!NOTE]
-> That the retail Lumia 520 takes the secure-boot (GUID) path is consistent with the unlock being needed, but is **not confirmed** here: the flag comes from fuses read by the PBL, which has not been dumped.
+The unlock's `HACK` partition and its 512-byte payload are part of the unlock tool rather than of SBL1 itself, so they are documented in the [wpi README](https://github.com/fredericGette/wpi#the-hack-partition). In short: the tool flashes a small shellcode into the 1-sector `HACK` partition, whose 40-byte header passes SBL1's loader check (`sub_2A004210`) and whose shellcode clears `GlobalIsSecurityEnabled` (`0x2A014388`) before returning to SBL1's read path.
 
 ## Hand-off to SBL2
 
@@ -241,5 +244,5 @@ Fatal checks throughout the image funnel into an error handler (`sub_2A0037FC`) 
 - [Boot](./README.md) — the overall boot chain (PBL → SBL1 → SBL2 → SBL3 → UEFI → MainOS) and EDL mode.
 - [Emergency programmer](./programmer.md) — the loader pushed over USB in EDL mode; shares the boot-image header format and the Nokia RKH.
 - [eMMC partitions](../windows_partitions/README.md) — the `SBL1`, `SBL2`, `SSD` and `BACKUP_*` partitions.
-- [Unlock the bootloader](../unlock_bootloader/Readme.md) — the `HACK` partition that abuses the `SBL2` type-GUID lookup.
+- [Unlock the bootloader](../unlock_bootloader/Readme.md) — the unlock procedure. The `HACK` partition payload is detailed in the [wpi README](https://github.com/fredericGette/wpi#the-hack-partition).
 - [Physical Memory Mapping](../memory/README.md) — IMEM, RPM code RAM, clock controller and SDCC register regions.
