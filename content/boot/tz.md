@@ -1,0 +1,189 @@
+# TZ (Qualcomm TrustZone / TZBSP)
+
+`TZ` is the **TrustZone** monitor of the MSM8930. It is loaded and authenticated by [SBL2](./sbl2.md#boot-configuration) from the [`TZ` partition](../windows_partitions/README.md) (partition type GUID `A053AA7F-40B8-4B1C-BA08-2F68AC71A4F4`). SBL2 runs it immediately (`tz_exec_func`, caches and MMU off); TrustZone initialises itself and returns to SBL2. From then on it stays resident in the **secure world** and serves the later boot stages ([SBL3](./sbl3.md), UEFI) and the MainOS through **SMC** calls. See [Boot](./README.md) for the overall chain.
+
+The image is the Qualcomm **TZBSP** (TrustZone Board Support Package). It runs from the **System IMEM** at `0x2A000000` — the same memory [SBL1](./sbl1.md) ran from, now reused once SBL1 has handed off (see [Physical Memory Mapping](../memory/README.md#internal-memories)).
+
+This page is reverse-engineered from a dump of the `TZ` partition of the Lumia 520. Nothing has been tested on a phone.
+
+## Loading the image in IDA
+
+As for [SBL1](./sbl1.md#loading-the-image-in-ida) and [SBL2](./sbl2.md#loading-the-image-in-ida), the raw `TZ.img` must be wrapped in a minimal ELF so IDA picks up the architecture, the load address and the entry point from the program header. The code is **ARM (ARMv7-A)**, loaded at **`0x2A000000`**, which is also the entry point.
+
+`TZ.img` is a plain v3 Qualcomm boot image (a 40-byte header, no `0x2800` preamble like SBL1). A small script turns it into `TZ.elf`:
+
+```
+python mbn2elf.py TZ.img TZ.elf
+```
+
+It reads the load address and the code size from the header, emits one RWX `PT_LOAD` segment with the code at the load address, and adds a `.text` and a `.shstrtab` section. The signature and the certificate chain are **not** copied into the ELF (they are signing data, not code).
+
+To convert between a code address and a file offset in the **original `TZ.img`**:
+
+> **file offset = address − `0x2A000000` + `0x28`**
+
+## Image layout
+
+| Segment | File range (`TZ.img`) | Load range | Content |
+|---------|-----------|------------|---------|
+| `.header` | `0x0`–`0x28` | — | 40-byte boot image header |
+| `.text` | `0x28`–`0x30758` | `0x2A000000`–`0x2A030730` | Code and read-only data (`0x30730` bytes) |
+| `.signature` | `0x30758`–`0x30858` | `0x2A030730` | Signature (`0x100` bytes) |
+| `.certificates` | `0x30858`–`0x32058` | `0x2A030830` | Certificate chain (`0x1800` bytes) |
+| padding | `0x32058`–`0x7D000` | — | `0xFF` / `0x00` fill |
+
+### Boot image header (`0x0`)
+
+| Offset | Value | Meaning |
+|-------:|-------|---------|
+| 0x00 | `0x00000019` | Image id (`0x19`, TrustZone) |
+| 0x04 | `0x00000003` | Header version |
+| 0x08 | `0x00000000` | Image source |
+| 0x0C | `0x2A000000` | Image destination / load address |
+| 0x10 | `0x00032030` | Image size (code + signature + certificates) |
+| 0x14 | `0x00030730` | Code size |
+| 0x18 | `0x2A030730` | Signature pointer |
+| 0x1C | `0x00000100` | Signature size |
+| 0x20 | `0x2A030830` | Certificate chain pointer |
+| 0x24 | `0x00001800` | Certificate chain size |
+
+The `TZ` partition is `0x3E8` sectors (`0x7D000` bytes) — see the [eMMC partitions](../windows_partitions/README.md).
+
+At run time TZBSP also uses System IMEM outside the loaded code: its `.bss` and various state blocks sit above `0x2A030730`, and it keeps per-core data up to about `0x2A03F738` (`4 × cpu_id`). The crash/debug cookie area around `0x2A03F000` shared with [SBL2](./sbl2.md#after-a-crash) and [SBL3](./sbl3.md#download-mode) is part of the same IMEM.
+
+## Start-up
+
+The image starts with the ARMv7 exception vector table at `0x2A000000`:
+
+| Offset | Vector | Target |
+|-------:|--------|--------|
+| 0x00 | Reset | `loc_2A00002C` → cold/warm split |
+| 0x04 | Undefined | `loc_2A000028` (spin) |
+| 0x08 | SWI / SMC | `tzbsp_loop_here` |
+| 0x0C | Prefetch abort | `loc_2A000024` (spin) |
+| 0x10 | Data abort | `loc_2A000020` (spin) |
+| 0x14–0x1C | Reserved / IRQ / FIQ | `tzbsp_loop_here` |
+
+The reset path reads the flag `dword_2A02B48C`: if it is 0 the core takes the **cold-boot** branch (`loc_2A0001B4`), otherwise a **warm/secondary-core** branch.
+
+`start` (`0x2A0001B4`) is the C entry:
+
+- **Warm / secondary core** (flag already set): programs a few `0x0200xxxx` registers (RPM-side handshake), takes a per-core spinlock, records the core in a bitmask, switches through the ARM modes (`CPSR` `0xD3`/`0xDB`/`0xD7`), calls `kr_sysini()` (Krait core init: caches, branch prediction) and returns into the dispatcher.
+- **Cold boot** (flag 0): saves the incoming arguments, sets up the first core, calls the one-time init, sets the flag to 1, applies a Krait errata workaround (checks the MIDR `0x510F06xx` / family, sets `ACTLR2` bit 22), then enters the monitor.
+
+One-time init registers the **PIL** (Peripheral Image Loader) and the subsystem table: `sub_2A0008E0` logs `"Initializing PIL"`, clears `dword_2A02C020` (`0x208` bytes) and initialises **10** subsystem descriptors (13 dwords each).
+
+The hardware brought up during init is visible in the error strings `DMOV Init Failed`, `SBI Init Failed`, `PMIC Init Failed`, `BAM Init Failed`, `SMMU Init Failed`, `Failed to initialize HW crypto` (`0x2A012D50`…): DMA mover, SSBI, PMIC, BAM, the SMMU and the hardware crypto engine (CE).
+
+## SMC syscall interface
+
+The secure monitor dispatches **SMC** calls through a registry. The dispatcher descriptor at `0x2A029DD8` holds the table bounds `{0x2A02B49C, 0x2A02B9E8}`. Each entry is variable length:
+
+| Field | Size | Meaning |
+|-------|------|---------|
+| command | 4 | Command id (see table) |
+| name pointer | 4 | Pointer to the handler name string |
+| name length | 4 | Length of that string |
+| handler | 4 | Handler address |
+| argument count | 4 | Number of 32-bit arguments (`n`) |
+| argument sizes | 4 × `n` | Size of each argument (4 = word, 16 = 16-byte buffer, 1 = byte) |
+
+### SMC id encoding
+
+The value a caller passes to the SMC instruction is:
+
+> **smc_id = (command << 12) | argument_count**
+
+This reconciles the two TZ calls already documented in [SBL3](./sbl3.md): `boot_rollback_blow_version` calls `0x2006004` (command `0x2006` = `tzbsp_qfprom_rollback_write_row`, 4 args), and the "boot stage done" call `0x403002` is command `0x403` = `tzbsp_milestone_set` with 2 args.
+
+### Registered handlers
+
+47 handlers are registered, grouped by service (the high bits of the command):
+
+| Command | SMC id | Handler | Args | Role |
+|--------:|-------:|---------|-----:|------|
+| `0x0401` | `0x401002` | `tzbsp_set_boot_addr` | 2 | Set a core's warm-boot entry address |
+| `0x0403` | `0x403002` | `tzbsp_milestone_set` | 2 | Record a boot milestone (used by SBL3 to signal end of stage) |
+| `0x0405` | `0x405004` | `tzbsp_cpu_config` | 4 | CPU configuration |
+| `0x0406` | `0x406004` | `tzbsp_cpu_config_query` | 4 | Query CPU configuration |
+| `0x0801` | `0x801002` | `tzbsp_pil_init_image_ns` | 2 | Register a non-secure image with the PIL |
+| `0x0802` | `0x802003` | `tzbsp_pil_mem_area` | 3 | Declare a subsystem's memory area |
+| `0x0805` | `0x805001` | `tzbsp_pil_auth_reset_ns` | 1 | Authenticate and bring a subsystem out of reset |
+| `0x0806` | `0x806001` | `tzbsp_pil_unlock_area` | 1 | Unlock a subsystem's memory area |
+| `0x0807` | `0x807001` | `tzbsp_pil_is_subsystem_supported` | 1 | Is a subsystem supported |
+| `0x0808` | `0x808001` | `tzbsp_pil_is_subsystem_mandated` | 1 | Is a subsystem mandated |
+| `0x0c01` | `0xc01001` | `tzbsp_write_lpass_qdsp6_nmi` | 1 | NMI to the LPASS Hexagon |
+| `0x0c02` | `0xc02002` | `tzbsp_set_cpu_ctx_buf` | 2 | Set the CPU-context dump buffer |
+| `0x0c03` | `0xc03002` | `tzbsp_write_mss_qdsp6_nmi` | 2 | NMI to the modem Hexagon |
+| `0x0c04` | `0xc04002` | `tzbsp_set_l1_dump_buf` | 2 | Set the L1-cache dump buffer |
+| `0x0c06` | `0xc06001` | `tzbsp_query_l1_dump_buf_size` | 1 | Query L1 dump buffer size |
+| `0x0c07` | `0xc07002` | `tzbsp_set_l2_dump_buf` | 2 | Set the L2-cache dump buffer |
+| `0x0c08` | `0xc08001` | `tzbsp_query_l2_dump_buf_size` | 1 | Query L2 dump buffer size |
+| `0x1001` | `0x1001002` | `tzbsp_lock_shared_resource` | 2 | Lock a shared resource |
+| `0x1002` | `0x1002002` | `tzbsp_resource_config` | 2 | Configure a resource |
+| `0x1801` | `0x1801001` | `tzbsp_is_service_available` | 1 | Is a service available |
+| `0x1802` | `0x1802002` | `tzbsp_get_diag` | 2 | Read the TZ diagnostic area |
+| `0x1803` | `0x1803001` | `tzbsp_fver_get_version` | 1 | Get a feature version |
+| `0x1c01` | `0x1c01002` | `tzbsp_ssd_decrypt_img_ns` | 2 | SSD: decrypt an image |
+| `0x1c02` | `0x1c02002` | `tzbsp_ssd_encrypt_keystore` | 2 | SSD: encrypt a keystore |
+| `0x1c03` | `0x1c03002` | `tzbsp_ssd_parse_md_xml` | 2 | SSD: parse the metadata XML |
+| `0x1c04` | `0x1c04003` | `tzbsp_ssd_decrypt_chunk` | 3 | SSD: decrypt a chunk |
+| `0x2001` | `0x2001001` | `tzbsp_blow_sw_fuse` | 1 | Blow a software fuse |
+| `0x2002` | `0x2002001` | `tzbsp_is_sw_fuse_blown` | 1 | Is a software fuse blown |
+| `0x2003` | `0x2003004` | `tzbsp_qfprom_write_row` | 4 | Write one QFPROM row |
+| `0x2004` | `0x2004004` | `tzbsp_qfprom_write_multiple_rows` | 4 | Write several QFPROM rows |
+| `0x2005` | `0x2005004` | `tzbsp_qfprom_read_row` | 4 | Read one QFPROM row |
+| `0x2006` | `0x2006004` | `tzbsp_qfprom_rollback_write_row` | 4 | Blow an anti-rollback fuse (used by SBL3) |
+| `0x2801` | `0x2801002` | `tzbsp_prng_getdata_syscall` | 2 | Hardware RNG |
+| `0x2c01` | `0x2c01004` | `tzbsp_secure_channel_init` | 4 | Open a secure channel |
+| `0x2c02` | `0x2c02002` | `tzbsp_secure_channel_deinit` | 2 | Close a secure channel |
+| `0x3001` | `0x3001004` | `tzbsp_exec_protect_memory2` | 4 | Protect a memory region (XPU) |
+| `0x3402` | `0x3402002` | `tzbsp_dcvs_register_core` | 2 | DCVS: register a core |
+| `0x3403` | `0x3403002` | `tzbsp_dcvs_set_params` | 2 | DCVS: set parameters |
+| `0x3405` | `0x3405002` | `tzbsp_dcvs_init` | 2 | DCVS: init |
+| `0x3406` | `0x3406004` | `tzbsp_dcvs_set_power_params` | 4 | DCVS: set power parameters |
+| `0x3801` | `0x3801006` | `tzbsp_nfdbg_config` | 6 | Non-secure debug config |
+| `0x3802` | `0x3802000` | `tzbsp_nfdbg_ctx_size` | 0 | Non-secure debug context size |
+| `0x3803` | `0x3803001` | `tzbsp_nfdbg_is_int_ok` | 1 | Non-secure debug check |
+| `0x3e801` | `0x3e801001` | `tzbsp_exec_smc_ext` | 1 (16-byte) | Execute an extended SMC |
+| `0x3f001` | `0x3f001001` | `tzbsp_exec_smc` | 1 (16-byte) | Execute an SMC |
+| `0x3f401` | `0x3f401002` | `tzbsp_tzos_smc` | 2 | Call into the TZ OS |
+| `0x3f801` | `0x3f801004` | `tzbsp_oem_do_something` | 4 | OEM hook |
+
+## Services
+
+### Peripheral Image Loader (PIL)
+
+The PIL (`tzbsp_pil_*`, the `Initializing PIL` path) is how the non-secure world brings up the other processors (modem/MSS, audio DSP/LPASS, etc.): the HLOS hands TrustZone an image and a memory area, TrustZone authenticates it, protects its memory with the **XPU**, and releases the subsystem from reset. The subsystem names appear in the memory-map strings (`LPASS`, `MMSS_IMEM`, `SYS_IMEM`, …). Ten subsystem slots are initialised at start-up.
+
+### QFPROM fuses and anti-rollback
+
+`tzbsp_qfprom_*` read and write the one-time-programmable QFPROM rows (`QFPROM Version 00.01.00`). `tzbsp_qfprom_rollback_write_row` (command `0x2006`) is the fuse writer that [SBL3](./sbl3.md#anti-rollback) calls to blow an anti-rollback version fuse when it loads a newer image. The secure-boot / image authentication fuses (`SW_ID`, `HW_ID`, `OEM_ID`, `DEBUG`, `SHA256` strings) are read from here.
+
+### SSD (Secure Software Download)
+
+`tzbsp_ssd_*` decrypt signed/encrypted images using the metadata XML embedded in the image (`<SSD_METADATA>`, `<IMG_ENC_ALGO>AES-128-ENCRYPT`, `<IEK_ENC_ALGO>RSA-2048`, `<MD_SIG_ALGO>`/`SHA-256`…). The keys are driven through the hardware crypto engine (CE) channels `CHAN_CE1_IN_TZ`, `CHAN_CE2_OUT_TZ`, etc.
+
+### Secure channel and crypto
+
+`tzbsp_secure_channel_*` set up an authenticated, replay-protected channel (the `tzbsp_secure_channel_init`, `tzbsp_secure_message`, `tzbsp_authenticate_decrypt_message` error strings around `0x2A00C9xx`–`0x2A00D0xx`). Keys are derived from the hardware (`TZ HW Crypto key derived from SHK` — the Secret Hardware Key), via `CeML*` cipher calls and a KDF (`tzbsp_prng_getdata_syscall` for the RNG).
+
+### XPU / memory protection
+
+`tzbsp_exec_protect_memory2` (command `0x3001`) programs the **XPU** (eXtended memory Protection Unit) so a region belongs to a subsystem and can't be touched by others. The XPU error handler (`xpu: >>> [%u] XPU error dump …`) decodes the fault: master id, VMID, physical address, bus flags. The protectable regions are named in the table at `0x2A028120` (`CFPB0`, `SDCC1`, `BAM_DMA`, `RPM_MSGRAM`, `APSS_L2_TCM`, `MMSS_IMEM`, `SYS_IMEM`, `LPASS`, …).
+
+### DCVS and CPU control
+
+`tzbsp_dcvs_*` implement Dynamic Clock and Voltage Scaling for the Krait cores; `tzbsp_set_boot_addr` / `tzbsp_cpu_config` set the warm-boot vector and configuration used when the HLOS powers a secondary core up (the warm-boot branch of `start`). `tzbsp_set_l1_dump_buf` / `tzbsp_set_l2_dump_buf` give TrustZone the buffers where it dumps the caches on a crash — related to the [crash dump](./sbl3.md#download-mode) collected by SBL3.
+
+## Interrupts
+
+The secure monitor owns a set of interrupts, named in the strings at `0x2A002EE0`/`0x2A009FB0`: `SGI WDT Reset`, `SPI XPU`, `SPI TOP IMEM`, `PPI MMSS IMEM XPU`, `PPI GPT Secure`, `SPI WDog Bark`, `PPI WDT Secure`. Stray FIQs are logged (`isr: Stray FIQ: %u`).
+
+## See also
+
+- [Boot](./README.md) — the overall boot chain.
+- [SBL2](./sbl2.md) — loads and runs TrustZone, then gets control back.
+- [SBL3](./sbl3.md) — calls `tzbsp_milestone_set` (`0x403002`) and `tzbsp_qfprom_rollback_write_row` (`0x2006004`).
+- [Physical Memory Mapping](../memory/README.md#internal-memories) — System IMEM, where TrustZone runs.
+- [eMMC partitions](../windows_partitions/README.md) — the `TZ` partition.

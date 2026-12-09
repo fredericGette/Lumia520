@@ -284,7 +284,7 @@ Regions mapped with `MmMapIoSpace` (non-cached):
 | Address | Size | Function | Comment |
 |---------|------|----------|---------|
 | 0x00108000 | 0x4000 | sub_42CD4C | RPM message RAM |
-| 0x0010DB00 | 0x9C | sub_4361C4 | ? (MPM ?) |
+| 0x0010DB00 | 0x9C | sub_4361C4 | RBCPR statistics of the RPM firmware, see [RPM](../boot/rpm.md#vddcx-corners-and-rbcpr) |
 | 0x0010DD04 | 0x34 | sub_4361C4 | RPM sleep statistics (XO shutdown / VDD min ?), read by `PepDumpRPMStats` (sub_40CE08) and by the power control request [`{9E50A259-…}`](#9e50a259--f1923a9a-xo-statistics-and-debug-control) |
 | 0x00700000 | 0x8000 | sub_4D3F30 | QFPROM (TSENS calibration fuses ?) |
 | 0x00800000 | 0x4000 / 0x2154 | sub_4289C4, sub_42E7B4 | TLMM (GPIO) |

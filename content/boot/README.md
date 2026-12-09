@@ -67,6 +67,14 @@ The addresses of these memories are in [Physical Memory Mapping](../memory/READM
 - [SBL2 (Secondary Bootloader 2)](./sbl2.md) — runs on the Krait processor; initializes the SDRAM, then loads TrustZone, the RPM firmware and SBL3.
 - [SBL3 (Secondary Bootloader 3)](./sbl3.md) — runs from the SDRAM, authenticates and loads the UEFI. Has a [download mode](./sbl3.md#download-mode) to dump the RAM. Generates the [quick vibration](./sbl3.md#vibration-at-start-up) at start-up.
 
+## TrustZone
+
+- [TZ (TrustZone / TZBSP)](./tz.md) — loaded by SBL2, runs in the secure world from System IMEM. Serves the later stages and the MainOS through SMC calls: the PIL (bring up the modem/DSP), QFPROM fuses and anti-rollback, SSD image decryption, secure channels, XPU memory protection and DCVS.
+
+## RPM firmware
+
+- [RPM (Resource Power Manager)](./rpm.md) — loaded by SBL2, started on the ARM7 at the end of SBL2. Runs from the RPM code RAM for the whole life of the phone: arbitrates the requests of the apps, modem, LPASS and RIVA processors (via the RPM message RAM) for the PMIC regulators, XO clocks, bus fabrics and DDR clock, and puts the chip in XO shutdown / VDD min.
+
 ## Emergency programmer
 
 The image loaded over USB when the phone is in EDL mode is documented in [Emergency programmer (QHSUSB_ARMPRG)](./programmer.md).

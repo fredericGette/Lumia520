@@ -43,8 +43,8 @@ The values come from:
 
 | Start | Length | Description | Source |
 |-------|--------|-------------|--------|
-| 0x0010DB00 | 0x9C | ? (MPM ?) | [qcpep8930.sys](../drivers/qcpep8930.md#physical-memory) |
-| 0x0010DD04 | 0x34 | RPM sleep statistics (in the RPM message RAM) | [qcpep8930.sys](../drivers/qcpep8930.md#physical-memory), [qcsysdef8930.sys](../drivers/qcsysdef8930.md) |
+| 0x0010DB00 | 0x9C | RBCPR statistics (in the RPM message RAM), see [RPM](../boot/rpm.md#vddcx-corners-and-rbcpr) | [qcpep8930.sys](../drivers/qcpep8930.md#physical-memory) |
+| 0x0010DD04 | 0x34 | RPM sleep statistics (in the RPM message RAM), see [RPM](../boot/rpm.md#sleep-statistics) | [qcpep8930.sys](../drivers/qcpep8930.md#physical-memory), [qcsysdef8930.sys](../drivers/qcsysdef8930.md) |
 | 0x00300000 | 0x200 | SSBI2 configuration registers of the PMIC (PM8038) | `PMCF` of [qcpmic8930.sys](../drivers/qcpmic8930.md#acpi-pmcf) |
 | 0x00500000 | 0x40 | SSBI2 command registers of the PMIC (PM8038) | `PMCF` of [qcpmic8930.sys](../drivers/qcpmic8930.md#acpi-pmcf) |
 | 0x00700000 | 0x8000 | Security controller / QFPROM (fuses, TSENS calibration ?). `SE_CTRL_REGS` of `\_SB.GPU0` | [qcdxkm8930.sys](../drivers/qcdxkm8930.md#lumia-520-acpi-node), [qcpep8930.sys](../drivers/qcpep8930.md#physical-memory) |
