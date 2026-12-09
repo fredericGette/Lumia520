@@ -52,7 +52,7 @@ At start the % of charge of the battery is partially determined by it's voltage.
 > See this example of [a fake battery](https://github.com/fredericGette/Lumia520/blob/main/content/power/fake_battery/README.md) to power the phone without a battery.
 
 > [!Note]
-> As this is a standard Li-Ion battery, you can use any electronical tool to test its charge.
+> As this is a standard Li-Ion battery, you can use any electronical tool to test its charge.  
 > See this example of [battery tester](https://github.com/fredericGette/Lumia520/blob/main/content/power/battery_tester/README.md)
 
 Image displayed when trying to start with a nearly depleted battery:  
