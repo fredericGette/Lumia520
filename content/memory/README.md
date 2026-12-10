@@ -29,7 +29,7 @@ The values come from:
 
 | Start | Length | End | Description | Source |
 |-------|--------|-----|-------------|--------|
-| 0x00000000 | ? | | Boot ROM. Contains the Primary Bootloader (PBL), see [Boot](../boot/README.md#notes) | |
+| 0x00000000 | 0x20000 (128 KB) | 0x00020000 | Boot ROM. Contains the Primary Bootloader (PBL), see [Boot](../boot/README.md#notes) | [Boot ROM dump](../boot_rom_dump/README.md) |
 | 0x00020000 | 0x24000 (144 KB) | 0x00044000 | RPM code RAM | [qccdi8930.sys](../drivers/qccdi8930.md#example-of-memory-regions), `CONF` of [`\_SB.AMSS`](../drivers/qcamss8930.md) |
 | 0x00108000 | 0x6000 (24 KB) | 0x0010E000 | RPM message RAM. [qcpep8930.sys](../drivers/qcpep8930.md#physical-memory) maps the first 0x4000 bytes | [qccdi8930.sys](../drivers/qccdi8930.md#example-of-memory-regions), [qcpep8930.sys](../drivers/qcpep8930.md#physical-memory) |
 | 0x2A000000 | 0x40000 (256 KB) | 0x2A040000 | System IMEM. SBL1 and TrustZone run here (the SDRAM isn't ready yet). The crash dump layout uses 0x2A000000–0x2A03F000 and 0x2A03F000–0x2A04F000 | [qccdi8930.sys](../drivers/qccdi8930.md#example-of-memory-regions) |

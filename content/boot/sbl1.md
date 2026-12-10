@@ -1,6 +1,6 @@
 # SBL1 (Qualcomm Secondary Bootloader 1)
 
-`SBL1` is the first bootloader loaded from the eMMC. The **PBL** (Primary Bootloader, in the Boot ROM) reads the [`SBL1` partition](../windows_partitions/README.md) (sectors `0x8000`–`0x8BB7`), authenticates it, copies its code into the **System IMEM** and runs it. SBL1 in turn brings up the clocks and the eMMC, then loads, authenticates and starts [`SBL2`](./sbl2.md).
+`SBL1` is the first bootloader loaded from the eMMC. The [**PBL**](./pbl.md) (Primary Bootloader, in the Boot ROM) reads the [`SBL1` partition](../windows_partitions/README.md) (sectors `0x8000`–`0x8BB7`), authenticates it, copies its code into the **System IMEM** and runs it. SBL1 in turn brings up the clocks and the eMMC, then loads, authenticates and starts [`SBL2`](./sbl2.md).
 
 Like the PBL, SBL1 runs on the **ARM7 processor** (the Krait cores and the SDRAM are not up yet — the SDRAM is initialised later by SBL2), so the image is **ARMv4T** code executing from IMEM. See [Boot](./README.md) for the overall chain and [Physical Memory Mapping](../memory/README.md#internal-memories) for the IMEM layout.
 
@@ -187,7 +187,7 @@ SBL1 carries a full eMMC read path used to locate and load SBL2:
 - **Only slot 0 is enabled.** The slot table `sdcc_bsp_slot_config` (`0x2A014148`) contains `0x21` for slot 0 and 0 for the others. `hotplug_init` resets each device (`blockdev_reset` → `blockdev_sd_reset`, `0x2A002D94`), which fails when `sdcc_slot_has_support` (`0x2A0126B4`) doesn't find the slot enabled: the device is never opened and its partitions are never read.
 - **Only embedded devices are searched.** `get_hotplug_dev_handle` (`0x2A005D18`) passes 0 as 2nd parameter to the `hotplug_open_device_by_*` functions, so `hotplug_iter_goto_next_device` (`0x2A007AF8`) skips the devices which are not *embedded*. This flag comes from bit 0 of the same table. (The 1st parameter is 1 when `boot_pbl_get_flash_type()` returns 4 or 5, and 0 otherwise.)
 
-Whether the **PBL** can load SBL1 from the microSD card is **not confirmed**: this is decided by the Boot ROM, which has not been dumped. [unbrick_8960](https://github.com/jareddantis/unbrick_8960) mentions an SD boot mode on the related MSM8960/MSM8930/APQ8064, but nothing shows that it is enabled on the Lumia 520. The SBL1 on the card would still have to be signed by Nokia.
+The **PBL** itself can load SBL1 from the microSD card (SDC3): when a [download cookie](./pbl.md#download-cookies) asks for it (including the forced-download cookie written by SBL1's error handler), and as a [fallback](./pbl.md#error-handling) after a failure to boot from the eMMC. The boot option fuse of the Lumia 520 is not known, so whether the card is also tried *before* the eMMC at a normal boot is not confirmed. The SBL1 on the card would still have to be signed by Nokia.
 
 The [emergency programmer](./programmer.md#no-access-to-the-microsd-card) is limited to the eMMC in the same way.
 

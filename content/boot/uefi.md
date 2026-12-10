@@ -127,7 +127,7 @@ The file `9E21FD93-…` has a GUID-defined section with the LZMA GUID `EE4E5898-
 | 45 | `0x171380` | DRIVER | `HWIODxeDriver` | `AF9763A2-033B-4109-8E17-56A98D380C92` | 27052 | Hardware register mapping |
 | 46 | `0x177D30` | DRIVER | `I2C` | `04DE8591-D2B3-4077-BBBE-B12070094EB6` | 45760 | I2C (QUP) controller |
 | 47 | `0x182FF0` | DRIVER | `MMCHS` | `2386BB10-E6E2-4F94-A14E-90834A3149E7` | 68176 | eMMC and SD card controller |
-| 48 | `0x193A40` | DRIVER | `DisplayDxe` | `4138022F-06C7-4F79-9C94-7E33B511A4E7` | 209658 | Display, frame buffer (GOP) |
+| 48 | `0x193A40` | DRIVER | `DisplayDxe` | `4138022F-06C7-4F79-9C94-7E33B511A4E7` | 209658 | Display, frame buffer (GOP). Draws nothing itself: the [boot logo](#boot-logo) is drawn by `BdsDxe` through its GOP |
 | 49 | `0x1C6D40` | DRIVER | `PlatformInfoDxeDriver` | `B105211B-BBBD-4ADD-A3B0-D1CF4A52154C` | 20256 | Platform type and version |
 | 50 | `0x1CBC60` | DRIVER | `ButtonsDxe` | `5BD181DB-0487-4F1A-AE73-820E165611B3` | 24334 | Hardware buttons |
 | 51 | `0x1D1B70` | DRIVER | `PmicDxe` | `0C3BAB9B-D7E0-44CE-B77C-E1523BC8981D` | 108176 | PMIC (PM8038?), PMIC charger protocol `21BFB78B-…` and VREG protocol `22D38D3D-…`? (used by [ChargerDxe](../uefi_modules/chargerdxe.md#pmic-charger-protocol)) |
@@ -143,7 +143,7 @@ The file `9E21FD93-…` has a GUID-defined section with the LZMA GUID `EE4E5898-
 | 61 | `0x23FD90` | DRIVER | `HashDxe` | `3ADF8DDA-1850-44C5-8C63-BB991849BC6F` | 15928 | Hash protocol |
 | 62 | `0x243BC8` | DRIVER | `RngDxe` | `B0D3689E-11F8-43C6-8ECE-023A29CEC35B` | 6422 | Random number generator |
 | 63 | `0x2454E0` | DRIVER | `TrEEDxe` | `59CC11DC-1C60-11E1-A80F-A3B54824019B` | 96844 | TrEE (TPM 2.0 in TrustZone) |
-| 64 | `0x25CF30` | DRIVER | `BdsDxe` | `FC5C7020-1A48-4198-9BE2-EAD5ABC8CF2F` | 301942 | Boot device selection: chooses what to start |
+| 64 | `0x25CF30` | DRIVER | `BdsDxe` | `FC5C7020-1A48-4198-9BE2-EAD5ABC8CF2F` | 301942 | Boot device selection: chooses what to start. Draws the [NOKIA boot logo](#boot-logo) |
 | 65 | `0x2A6AA8` | APPLICATION | `RPMBProvisionNoPrompt` | `1470B646-B324-4744-A228-5F94A1D9FF92` | 18724 | Provisions the RPMB key of the eMMC, no confirmation |
 | 66 | `0x2AB3D0` | FREEFORM | `PmicBattChg.cfg` | `45FE4B7C-150C-45DA-A021-4BEB2048EC6F` | 2347 | Text settings of the battery gauge and charger (`[PMIC Battery]`). Not read by [ChargerDxe](../uefi_modules/chargerdxe.md#start-up), which has its own build-time settings; read by `PmicDxe`? |
 | 67 | `0x2ABD00` | DRIVER | `SecurityServicesDxe` | `6357E21C-F8D6-438A-8B8D-AF0C1D94EEBB` | 56924 | NokiaSecurityServices protocol (same GUID): secure FFU and RDC status, UEFI key provisioning, see [NokiaBootMgrApp](../uefi_modules/nokiabootmgrapp.md#protocols-and-guids) |
@@ -183,16 +183,65 @@ To be analysed. What the module names suggest:
 
 1. The SEC core decompresses the DXE volume and starts `DxeCore`.
 2. `DxeCore` starts the drivers of the APRIORI file first, then the others in the order their dependencies allow. The APRIORI file lists 64 drivers, from `DxeCore` itself to `AcpiPlatform`; their DEPEX is not checked, which is how [ChargerDxe](../uefi_modules/chargerdxe.md#start-up) runs although its DEPEX requires its own protocol.
-3. `BdsDxe` (boot device selection) starts `NokiaBootMgrApp`.
+3. `BdsDxe` (boot device selection) connects the consoles, draws the [NOKIA logo](#boot-logo), then starts `NokiaBootMgrApp`.
 4. [`NokiaBootMgrApp`](../uefi_modules/nokiabootmgrapp.md) charges the battery through [ChargerDxe](../uefi_modules/chargerdxe.md) when it's below 20 %, reads the start flag, checks for an emergency boot and listens briefly on USB. Then it returns to `BdsDxe` (the boot continues to Windows), starts `NokiaFlashApp` for the flashing mode (the mode used by `thor2`, see [Android](../android/README.md)), or resets / powers off the phone.
+
+## Boot logo
+
+**The NOKIA logo shown at power-on is drawn by `BdsDxe`**, not by SBL3. [SBL3](./sbl3.md) only makes the [short vibration](./sbl3.md#vibration-at-start-up) just before it jumps to the UEFI: it has no display code. The screen is first driven by `DisplayDxe`, which provides the Graphics Output Protocol (GOP). That's why the vibration and the logo seem to come at the same time. This part was checked in IDA on `64_BdsDxe.efi`; `DisplayDxe` itself has not been analysed.
+
+`BdsEntry` (`0x5834`, `BdsEntry.c`) calls `PlatformBdsInit` (`sub_295BC`, `QcomPkg\Library\PlatformBdsLib\BdsPlatform.c`, the name is the EDK2 one for this position). That function:
+
+1. Reads the variable `DisableWriteProtect` and installs a configuration table and an event.
+2. Connects the consoles (`sub_66A0`): every handle with `SimpleTextInput` (`387477C1-…`) goes into `ConIn`, every handle with `SimpleTextOutput` (`387477C2-…`) into `ConOut` and `ErrOut`.
+3. Calls `sub_222C8`. It looks for the HOB `83E7A47A-4023-40D2-9852-05EC34CAAF87` and returns true when its first word is 1. The logo is drawn only when this is false (or when the HOB is missing). The same GUID is the vendor GUID of the offline crash dump variables of [wpcrdmp.sys](../drivers/wpcrdmp.md#uefi-dump), so 1 probably means "memory capture mode" (offline crash dump boot) ?
+4. Calls the logo function (`sub_2A450`, logs `ProcessBGRT: …`), see below. Its result is ignored: the boot goes on without a logo.
+5. Then the rest of the platform init. The capsules, the boot options and `NokiaBootMgrApp` come later, in `PlatformBdsPolicyBehavior` (`sub_298C8`).
+
+The logo function:
+
+1. **Reads the BGRT template** (`sub_28668`): the 56-byte file `\ACPI\BGRT.ACP` from the `PLAT` partition (partition type GUID `543C031A-4CB6-4897-BFFE-4B485768A8AD`). It tries the device GUID `B9251EA5-3462-4807-86C6-8948B1B36163` first, then `B615F1F5-5088-43CD-809C-A16E52487D00` (probably two kinds of eMMC area ?). It checks the signature `BGRT`, the version (1), the image type (0 = BMP), and that the 64-bit image address equals the SDRAM base + `0xC00000`. The SDRAM base comes from the "Memory Info" HOB `D9E0B333-B2CF-4BB0-9B56-AA06BB0ED6FC`, also used by [NokiaBootMgrApp](../uefi_modules/nokiabootmgrapp.md#protocols-and-guids). If any check fails, it logs `ProcessBGRT: BGRT table header corrupt or invalid!` and returns `EFI_LOAD_ERROR`.
+2. **Loads `logo1.bmp`** (`sub_28874`) from the root of the same `PLAT` partition, straight to the image address of the table (`0x80C00000`). The file must be 4 MiB (`0x400000`) or smaller, or the function returns `EFI_BAD_BUFFER_SIZE`.
+3. **Draws it** (`sub_2CDB0`, see below), then logs `ProcessBGRT: OEM Logo1 Successfully Loaded`.
+4. **Loads `logo2.bmp`** the same way, to the same address, but doesn't draw it (log `ProcessBGRT: OEM Logo2 Successfully Loaded`). If the file exists, it replaces `logo1.bmp` in memory, so the BGRT image handed to Windows would be `logo2.bmp` ? Nobody knows if a `logo2.bmp` exists on a retail `PLAT`.
+
+`BdsDxe` doesn't install the BGRT table: it only fills the memory the table points to. The table itself is installed by `AcpiPlatform` from the same file, see [HAL.dll](../libraries/hal.md#lumia-520-tables). Windows keeps the logo on screen through this table.
+
+The drawing function (`sub_2CDB0`):
+
+1. Calls `HandleProtocol(gST->ConsoleOutHandle, GOP)` (`9042A9DE-23DC-4A38-96FB-7ADED080516A`) and checks that `Mode->Info` has a non-zero horizontal and vertical resolution. The console handle is the console splitter, backed by the GOP of `DisplayDxe`.
+2. Checks the bitmap: `BM` signature, compression 0 (`BI_RGB`), 24 or 32 bits per pixel. Otherwise it returns `EFI_UNSUPPORTED`. Bottom-up (positive height) and top-down (negative height) bitmaps both work; rows are padded to 4 bytes.
+3. Converts it row by row (`sub_D030`) into a 32-bit BLT buffer of width × height × 4 bytes.
+4. Calls `GOP->Blt(EfiBltBufferToVideo)` from source (0, 0) to destination (ImageOffsetX, ImageOffsetY) of the BGRT (offsets `0x30` and `0x34`), with the bitmap's width and height, and frees the buffer. The bitmap is not scaled or clipped by this code.
+
+The `bgrt.acp` of the Lumia 520 (`PLAT\ACPI`):
+
+| Offset | Field | Value |
+|--------|-------|-------|
+| `0x00` | Signature / length / revision | `BGRT`, 56, 1 |
+| `0x0A` | OEM ID / table ID | `QCOM`, `QCOMEDK2` |
+| `0x24` | Version | 1 |
+| `0x26` | Status | 1 (displayed) |
+| `0x27` | Image type | 0 (BMP) |
+| `0x28` | Image address | `0x0000000080C00000` |
+| `0x30` / `0x34` | Image offset X / Y | 0 / 0 |
+
+Because the offset is (0, 0), `logo1.bmp` is drawn from the top-left corner. It's probably a full-screen picture (480 × 800) with the NOKIA word in the middle ?
+
+The same drawing function is also used by `sub_19778` (called from `sub_2D4C8`, under `PlatformBdsPolicyBehavior`) to draw the image of a pending "UX capsule" during a firmware update. That image comes from the capsule, and its BGRT is built in memory ("Unable to allocate memory for the BGRT Table", "Unable to render the image !!").
+
+`\LOGO1.BMP` and `\FWUPDATE\LOGO1$$.BMP` are also in the `BdsDxe` list of `PLAT` files, next to the ACPI tables and their `\FWUPDATE\ACPIBCK\` backups. So a firmware update can probably replace the logo ? This has not been analysed.
 
 ## Open questions
 
 - Why the APRIORI file has this order (64 entries, `ChargerDxe` 52nd).
 - The UEFI variables (`UEFI_BS_NV`, `UEFI_NV`, `UEFI_RT_NV`, `UEFI_RT_NV_RPMB` partitions) and the drivers that use them. The Secure Boot `db` variable is updated from Windows by [UpdateUEFIDb.exe](../applications/updateuefidb.md).
-- The key combinations read through `ButtonsDxe`. [NokiaBootMgrApp](../uefi_modules/nokiabootmgrapp.md) doesn't read the buttons.
+- Who uses the keys of `ButtonsDxe`. [NokiaBootMgrApp](../uefi_modules/nokiabootmgrapp.md) doesn't read the buttons. `ButtonsDxe` reads three PMIC GPIOs (2 = VOL+, 7 = VOL-, 9 = `CAMERA_FULL_PRESS`) and the power key, and installs `SimpleTextInput`, `SimpleTextInputEx` and `DevicePath`: VOL+ is `SCAN_UP`, VOL- is `SCAN_DOWN`, camera + VOL+ is `SCAN_HOME`, camera + VOL- is `SCAN_DELETE`, camera alone is `Enter` (`0x0D`).
+- How the camera key at power-on reaches the [download mode of SBL3](./sbl3.md#download-mode) (black screen, mass storage, microSD dump). The only code found that writes its IMEM cookie is in `NokiaBootMgrApp` (start flag `M` and `NOKM`), which doesn't read the keys.
 - The USB protocol of `NokiaFlashApp`.
 - The TrustZone calls made by `TzeLoaderDxe`, `TrEEDxe` and `SecurityServicesDxe`.
+- The meaning of the HOB `83E7A47A-4023-40D2-9852-05EC34CAAF87` that turns off the [boot logo](#boot-logo), and which stage creates it.
+- Whether `logo2.bmp` exists on a retail `PLAT` partition, and what the firmware-update code does with `\FWUPDATE\LOGO1$$.BMP`.
 - The `BACKUP_UEFI` partition (sectors `0x13000`–`0x14387`), which has the same size.
 
 ## See also

@@ -52,7 +52,7 @@ Made with [asciiflow.com](https://asciiflow.com)
 
 ## Notes
 The PBL and the SBL1 run on an ARM7TDMI processor because the Krait processor is not ready yet (the first Krait processor is started by the SBL1).  
-PBL is executed from the "Boot ROM".  
+PBL is executed from the "Boot ROM" (128 KiB at `0x00000000`); see [PBL](./pbl.md) and [Dump the Boot ROM](../boot_rom_dump/README.md) to read it.  
 When the PBL is not able to find or start the SBL1, it enters in Emergency Download Mode (EDL mode). In this mode a host can use USB to push a programmer (see [Emergency programmer](./programmer.md)).  
 SBL1 is executed in the Internal MEMory (IMEM) because the main memory (SDRAM) is not ready yet (the SDRAM is initialized by SBL2).  
 TZ is also running in IMEM.  
@@ -63,6 +63,7 @@ The addresses of these memories are in [Physical Memory Mapping](../memory/READM
 
 ## Bootloader stages
 
+- [PBL (Primary Bootloader)](./pbl.md) — the Boot ROM, on the ARM7. Reads the fuses, finds SBL1 on the eMMC (or the microSD card) through the GPT, authenticates it against the root key hash blown in the fuses and starts it. Otherwise enters EDL mode (USB `05C6:9008`, DLOAD protocol).
 - [SBL1 (Secondary Bootloader 1)](./sbl1.md) — the first bootloader loaded from eMMC; brings up the clocks and eMMC, then loads and starts SBL2. Can also charge a weak battery.
 - [SBL2 (Secondary Bootloader 2)](./sbl2.md) — runs on the Krait processor; initializes the SDRAM, then loads TrustZone, the RPM firmware and SBL3.
 - [SBL3 (Secondary Bootloader 3)](./sbl3.md) — runs from the SDRAM, authenticates and loads the UEFI. Has a [download mode](./sbl3.md#download-mode) to dump the RAM. Generates the [quick vibration](./sbl3.md#vibration-at-start-up) at start-up.

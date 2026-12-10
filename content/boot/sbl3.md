@@ -221,6 +221,8 @@ The vibration is **skipped** when:
 > [!TIP]
 > If the phone vibrates, SBL1 and SBL2 worked and SBL3 has started, even if the screen stays black. The opposite is not always true, because the vibration can be skipped.
 
+The NOKIA logo that appears at about the same time is not drawn by SBL3, which has no display code. It's drawn by `BdsDxe` in the UEFI, see [Boot logo](./uefi.md#boot-logo).
+
 > [!NOTE]
 > The calls were not traced down to the PMIC register `0x4A`.
 
@@ -291,5 +293,6 @@ The boot log is sent to the UART of GSBI5 (`0x16440000`, apparently GPIO 22–25
 - [TZ (TrustZone)](./tz.md) — the secure monitor SBL3 calls for milestones and fuse blowing.
 - [Emergency programmer](./programmer.md) — the program uploaded over USB in EDL mode.
 - [Unlock the bootloader](../unlock_bootloader/Readme.md) — the "engineering" SBL3.
+- [Dump the Boot ROM](../boot_rom_dump/README.md) — patches the engineering SBL3 to add the Boot ROM to the [memory regions](#memory-regions) of the microSD dump.
 - [Physical Memory Mapping](../memory/README.md)
 - [hwnvibradime.sys](../drivers/hwnvibradime.md) — the vibrator driver used once Windows is running.

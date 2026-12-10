@@ -314,7 +314,7 @@ There's **no GTDT**: the ARM generic timer isn't used (the Krait timers come fro
 | `CSRT` | 4 resource groups, see below |
 | `DBG2` | 3 debug devices: `\_SB.UAR1` serial (type 0x8000, subtype 4) at 0x16440000; `\_SB.UFN1` at 0x12500000 as type 0x8003 (subtype 0x5143) and type 0x8002 (subtype 4) |
 | `FPDT` | boot performance record at 0x80380000 |
-| `BGRT` | boot logo image at 0x80C00000 |
+| `BGRT` | boot logo image at 0x80C00000: `logo1.bmp` of `PLAT`, loaded and drawn by `BdsDxe`, see [UEFI](../boot/uefi.md#boot-logo) |
 | `TPM2` | start method 5 |
 | `FACS` | 64 bytes, all zero |
 
