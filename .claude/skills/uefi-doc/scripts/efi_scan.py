@@ -46,6 +46,9 @@ KNOWN = {
     "EF6FD01D-8861-4132-834E-DECC0FF1AAFA": "RPMB protocol ?",
     "F9085B9D-9304-40FB-8FE0-4AEE3B1A784B": "Variable flush protocol ?",
     "D9E0B333-B2CF-4BB0-9B56-AA06BB0ED6FC": "Memory Info HOB GUID",
+    "F352021D-9593-4432-BF04-67B9F3B76008": "DisplayPowerState protocol (mobilestartup.efi)",
+    "BDE900DD-190A-4C7D-9663-16BA8ED88B55": "SimpleWinphoneIo protocol (mobilestartup.efi)",
+    "E52500C3-4BF4-41A5-9692-6DF73DBFB9FE": "CheckSig protocol (mobilestartup.efi)",
 }
 
 

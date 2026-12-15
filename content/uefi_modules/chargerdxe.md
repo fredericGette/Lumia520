@@ -1,6 +1,6 @@
 # ChargerDxe.efi (Nokia battery charger driver)
 
-`ChargerDxe` is the Nokia driver of the [UEFI](../boot/uefi.md) that controls charging before Windows starts. It installs the **Charger protocol** (`840CB643-…`) used by [NokiaBootMgrApp](./nokiabootmgrapp.md#charging). The protocol drives the PMIC charger protocol of `PmicDxe`: it picks the charging voltage and current from a battery-temperature table, raises the charge current in 50 mA steps, stops when the battery is full, too hot or too cold, and signals the caller when charging stops. Two files on the DPP partition change its behaviour: `\Microsoft\USBNoCurrentDraw.txt` turns charging off, and `\maxcurrent.txt` sets the input current limit.
+`ChargerDxe` is the Nokia driver of the [UEFI](../boot/uefi.md) that controls charging before Windows starts. It installs the **Charger protocol** (`840CB643-…`) used by [NokiaBootMgrApp](./nokiabootmgrapp.md#charging) and by [mobilestartup.efi](./mobilestartup.md#charging). The protocol drives the PMIC charger protocol of `PmicDxe`: it picks the charging voltage and current from a battery-temperature table, raises the charge current in 50 mA steps, stops when the battery is full, too hot or too cold, and signals the caller when charging stops. Two files on the DPP partition change its behaviour: `\Microsoft\USBNoCurrentDraw.txt` turns charging off, and `\maxcurrent.txt` sets the input current limit.
 
 It's file #52 of the [DXE volume](../boot/uefi.md#dxe-volume): GUID `2F0E56B0-3921-4133-9BB8-46F99889D046`, type DRIVER, name `ChargerDxe`. It's entry 52 of the APRIORI file, so the DXE core starts it in that order and ignores its DEPEX (see [Start-up](#start-up)). Its status log gives its version: **"Version(3.10)"**.
 
@@ -68,9 +68,9 @@ The interface is a table at `.data:0x9870`:
 |-------:|--------|-----------|
 | `+0x00` | [GetStatus](#getstatus) (`0x3610`) | `This`, `*StateOfCharge` (%), `*RatedCapacity`, `*BatteryCurrent` (mA) |
 | `+0x04` | [StartCharging](#startcharging) (`0x3274`) | `This`, `MaxCurrent` (mA), `TargetStateOfCharge` (%, capped at 100), `*Token` |
-| `+0x08` | `0x00010001` | Not read by this driver (revision ?) |
+| `+0x08` | `0x00010001` | Protocol revision. Not read by this driver, but by [mobilestartup.efi](./mobilestartup.md#protocols-and-guids), which expects one more member at `+0x0C` with the revision `0x00010002` |
 
-[NokiaBootMgrApp](./nokiabootmgrapp.md#charging) calls `StartCharging(This, 500, 100, &Token)` when the state of charge is below 20 %, then `GetStatus` every 8 s from its charging watchdog timer.
+[NokiaBootMgrApp](./nokiabootmgrapp.md#charging) calls `StartCharging(This, 500, 100, &Token)` when the state of charge is below 20 %, then `GetStatus` every 8 s from its charging watchdog timer. [mobilestartup.efi](./mobilestartup.md#charging-loop) calls `StartCharging` with 500 or 1500 mA and a target of 100 % or the boot threshold, then `GetStatus` every second.
 
 ### PMIC charger protocol
 
@@ -241,6 +241,7 @@ When `VBATT` is below 3600 mV, the charging voltage is not the table one but 670
 ## See also
 
 - [UEFI](../boot/uefi.md) — the firmware volume and the other modules.
-- [NokiaBootMgrApp](./nokiabootmgrapp.md#charging) — the caller of the Charger protocol.
+- [NokiaBootMgrApp](./nokiabootmgrapp.md#charging) — a caller of the Charger protocol.
+- [mobilestartup.efi](./mobilestartup.md#charging) — the other caller: charging before Windows, up to 100 %.
 - [NokiaEnergyDriver.sys](../drivers/nokiaenergydriver.md#charging-tables) — the Windows charging driver, with the same kind of temperature table.
 - [Cad.sys](../drivers/cad.md) — reads the same `UsbNoCurrentDraw.txt` under Windows.

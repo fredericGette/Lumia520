@@ -183,8 +183,9 @@ To be analysed. What the module names suggest:
 
 1. The SEC core decompresses the DXE volume and starts `DxeCore`.
 2. `DxeCore` starts the drivers of the APRIORI file first, then the others in the order their dependencies allow. The APRIORI file lists 64 drivers, from `DxeCore` itself to `AcpiPlatform`; their DEPEX is not checked, which is how [ChargerDxe](../uefi_modules/chargerdxe.md#start-up) runs although its DEPEX requires its own protocol.
-3. `BdsDxe` (boot device selection) connects the consoles, draws the [NOKIA logo](#boot-logo), then starts `NokiaBootMgrApp`.
+3. `BdsDxe` (boot device selection) connects the consoles, draws the [NOKIA logo](#boot-logo), then runs the Nokia boot sequence (`0x120FC`): [`NokiaUefiHotkeyApp`](../uefi_modules/nokiauefihotkeyapp.md#who-starts-it) from the EFIESP partition (camera key), the TrustZone application, then `NokiaBootMgrApp`.
 4. [`NokiaBootMgrApp`](../uefi_modules/nokiabootmgrapp.md) charges the battery through [ChargerDxe](../uefi_modules/chargerdxe.md) when it's below 20 %, reads the start flag, checks for an emergency boot and listens briefly on USB. Then it returns to `BdsDxe` (the boot continues to Windows), starts `NokiaFlashApp` for the flashing mode (the mode used by `thor2`, see [Android](../android/README.md)), or resets / powers off the phone.
+5. The Windows boot manager (`bootarm.efi`, EFIESP) runs [`mobilestartup.efi`](../uefi_modules/mobilestartup.md) before Windows: it charges the battery if it's too low, or up to 100 % in the [off-mode charging](../uefi_modules/mobilestartup.md#off-mode-charging).
 
 ## Boot logo
 
@@ -236,8 +237,7 @@ The same drawing function is also used by `sub_19778` (called from `sub_2D4C8`, 
 
 - Why the APRIORI file has this order (64 entries, `ChargerDxe` 52nd).
 - The UEFI variables (`UEFI_BS_NV`, `UEFI_NV`, `UEFI_RT_NV`, `UEFI_RT_NV_RPMB` partitions) and the drivers that use them. The Secure Boot `db` variable is updated from Windows by [UpdateUEFIDb.exe](../applications/updateuefidb.md).
-- Who uses the keys of `ButtonsDxe`. [NokiaBootMgrApp](../uefi_modules/nokiabootmgrapp.md) doesn't read the buttons. `ButtonsDxe` reads three PMIC GPIOs (2 = VOL+, 7 = VOL-, 9 = `CAMERA_FULL_PRESS`) and the power key, and installs `SimpleTextInput`, `SimpleTextInputEx` and `DevicePath`: VOL+ is `SCAN_UP`, VOL- is `SCAN_DOWN`, camera + VOL+ is `SCAN_HOME`, camera + VOL- is `SCAN_DELETE`, camera alone is `Enter` (`0x0D`).
-- How the camera key at power-on reaches the [download mode of SBL3](./sbl3.md#download-mode) (black screen, mass storage, microSD dump). The only code found that writes its IMEM cookie is in `NokiaBootMgrApp` (start flag `M` and `NOKM`), which doesn't read the keys.
+- Who uses all the keys of `ButtonsDxe`. [NokiaBootMgrApp](../uefi_modules/nokiabootmgrapp.md) doesn't read the buttons, [NokiaUefiHotkeyApp](../uefi_modules/nokiauefihotkeyapp.md) reads only the camera key. `ButtonsDxe` reads three PMIC GPIOs (2 = VOL+, 7 = VOL-, 9 = `CAMERA_FULL_PRESS`) and the power key, and installs `SimpleTextInput`, `SimpleTextInputEx` and `DevicePath`: VOL+ is `SCAN_UP`, VOL- is `SCAN_DOWN`, camera + VOL+ is `SCAN_HOME`, camera + VOL- is `SCAN_DELETE`, camera alone is `Enter` (`0x0D`).
 - The USB protocol of `NokiaFlashApp`.
 - The TrustZone calls made by `TzeLoaderDxe`, `TrEEDxe` and `SecurityServicesDxe`.
 - The meaning of the HOB `83E7A47A-4023-40D2-9852-05EC34CAAF87` that turns off the [boot logo](#boot-logo), and which stage creates it.

@@ -6,7 +6,7 @@
 
 **boot reset mode** : `volume-down` during boot (display an exclamation mark). The phone waits some seconds then reboots automatically in normal mode.  
 
- **boot mass storage mode** : `camera` during boot :warning: only with unlocked bootloader :warning: (black screen).
+ **boot mass storage mode** : `camera` during boot :warning: only with unlocked bootloader :warning: (black screen). See [NokiaUefiHotkeyApp](../uefi_modules/nokiauefihotkeyapp.md).
 
  **factory reset** : _boot reset mode_ then `volume-up`, `volume-down`, `power`, `volume-down`. The phone will restart and reset (spinning gears for a few minutes).
 

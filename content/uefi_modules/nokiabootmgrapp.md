@@ -2,7 +2,7 @@
 
 `NokiaBootMgrApp` is the Nokia application of the [UEFI](../boot/uefi.md) that decides, at each boot, between continuing to Windows, starting the flashing mode (`NokiaFlashApp`), starting the phone info application (`NokiaPhoneInfoApp`), entering the mass storage mode, booting the MMOS, or powering off. It also opens a short USB window (VID `0x0421`, PID `0x066E`, "NOKIA BOOTMGR") where a PC tool can send it `NOK…` commands.
 
-It's file #68 of the [DXE volume](../boot/uefi.md#dxe-volume): GUID `B8BA4690-F513-409E-B153-1A77398DE0AD`, type APPLICATION, name `NokiaBootMgrApp`. It's started by `BdsDxe` (not analysed). The log string gives its version: **"UEFI Nokia Boot Manager App version 1.16"**.
+It's file #68 of the [DXE volume](../boot/uefi.md#dxe-volume): GUID `B8BA4690-F513-409E-B153-1A77398DE0AD`, type APPLICATION, name `NokiaBootMgrApp`. It's started by `BdsDxe`, just after [NokiaUefiHotkeyApp](./nokiauefihotkeyapp.md#who-starts-it). The log string gives its version: **"UEFI Nokia Boot Manager App version 1.16"**.
 
 This page is reverse-engineered from the PE32 section of that file (`68_NokiaBootMgrApp.efi`, 265,816 bytes). Nothing has been tested on a phone. A `?` marks a guess.
 
@@ -348,7 +348,7 @@ The file `RPMBProvisionNoPrompt` (#65) of the DXE volume does the same without a
 
 ## Open questions
 
-- What `BdsDxe` does when the boot manager returns, and how the Windows boot manager uses `MMOSBootFlag`.
+- How the Windows boot manager uses `MMOSBootFlag`. [mobilestartup.efi](./mobilestartup.md#ffu-flashing-mode) reads it, but the MMOS itself is probably started by `mmosloader.efi` (not analysed).
 - The second sub-block of the `NOKV` reply (`01 0F 01 1C`).
 - The meaning of the NokiaSecurityServices status `0x80000013` returned by `NOKXBK`.
 - Which PC tool sends these messages (`thor2` ?).
@@ -359,5 +359,7 @@ The file `RPMBProvisionNoPrompt` (#65) of the DXE volume does the same without a
 - [SBL3](../boot/sbl3.md#download-mode) — the download / mass storage mode entered by `NOKM`.
 - [npetsec.dll](../libraries/npetsec.md#npetsec_rebootdevice) — writes the start flag from Windows.
 - [ChargerDxe](./chargerdxe.md) — the Charger protocol used for charging.
+- [NokiaUefiHotkeyApp](./nokiauefihotkeyapp.md) — camera key at power-on, writes the same cookie as `NOKM`.
+- [mobilestartup.efi](./mobilestartup.md) — the next stage that charges the battery.
 - [genericusbfnclass.sys](../drivers/genericusbfnclass.md#ncsd-instance) — the Windows USB interface with the same WinUSB GUID.
 - [eMMC partitions](../windows_partitions/README.md) — EFIESP, MMOS.
