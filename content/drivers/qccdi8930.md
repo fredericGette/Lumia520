@@ -103,6 +103,10 @@ The GUID of the secondary dump data of a segment is the GUID of the subsystem wh
 - First call (size query, `OutBuffer` = NULL): returns the size of the segment. If the subsystem has not been halted yet, it sends the AP error state 7 to the subsystem through callback [1] of its RPE descriptor (`PerformHalt`, 0x4029C0). The halt is skipped for `ADSP` ("Bypassing halt for this subsystem (ADSP) due to a known issue"): the callback [1] of [qcadsp8930.sys](./qcadsp8930.md#rpe) would send an NMI to the QDSP6 (write 1 to `LPASS_QDSP6SS_STOP`, 0x28800010).
 - Second call: if the subsystem is xPU protected, unlocks the memory with the PIL `SetMemoryProtection` function (protection 0x20 `PAGE_EXECUTE_READ`), which actually sends the PAS "Shutdown" command to the TrustZone. When `AMSS` (modem SW region) is unlocked, the modem FW region `{BA58766D-…}` is unlocked too. Then it returns the virtual address and the size of the segment.
 
+> [!WARNING]
+> **The unlock zeroes the memory, so the dumped xPU-protected regions are all zeros.**
+> The PAS "Shutdown" command (SMC `0x806` `tzbsp_pil_unlock_area`) does not just drop the XPU protection: for a subsystem that is still in the running state it **`memclr`s the whole region** before unlocking it (`tzbsp_pil_unlock_xpu_zero` → `_rt_memclr_A`, see [the TrustZone PIL unlock](../boot/tz.md#unlocking-a-region-tzbsp_pil_unlock_area-smc-0x806)). So the `AMSS`, `ADSP` and `WCN` segments that this driver adds to the dump are captured **as zeros**, not as the decrypted subsystem image. Verified on a Lumia 520 (2026-12-20): a kernel read of `0x8F000000`–`0x8F700000` right after the unlock, and an SBL3 RAM dump of the same range, both returned 7 MiB of zeros. The decrypted subsystem code is by design never handed to the non-secure world; recovering it needs offline decryption of the `.mbn` (the TZ SSD/IEK keys) or JTAG.
+
 If the maximum size allowed by the kernel is smaller than `ExpectedCrashDumpSegmentSize`, the segment is skipped.
 
 ### Dump Segment Directory

@@ -4,7 +4,7 @@
 
 The image is the Qualcomm **TZBSP** (TrustZone Board Support Package). It runs from the **System IMEM** at `0x2A000000` — the same memory [SBL1](./sbl1.md) ran from, now reused once SBL1 has handed off (see [Physical Memory Mapping](../memory/README.md#internal-memories)).
 
-This page is reverse-engineered from a dump of the `TZ` partition of the Lumia 520. Nothing has been tested on a phone.
+This page is reverse-engineered from a dump of the `TZ` partition of the Lumia 520. It is static analysis, untested on a phone — except the PIL-unlock scrub, whose removal was confirmed by the one-byte `TZ` patch (see [Unlocking a region](#unlocking-a-region-tzbsp_pil_unlock_area-smc-0x806) and [Dump the decrypted WCNSS firmware](../wcnss_firmware_dump/README.md)).
 
 ## Loading the image in IDA
 
@@ -109,7 +109,7 @@ This reconciles the two TZ calls already documented in [SBL3](./sbl3.md): `boot_
 | `0x0801` | `0x801002` | `tzbsp_pil_init_image_ns` | 2 | Register a non-secure image with the PIL |
 | `0x0802` | `0x802003` | `tzbsp_pil_mem_area` | 3 | Declare a subsystem's memory area |
 | `0x0805` | `0x805001` | `tzbsp_pil_auth_reset_ns` | 1 | Authenticate and bring a subsystem out of reset |
-| `0x0806` | `0x806001` | `tzbsp_pil_unlock_area` | 1 | Unlock a subsystem's memory area |
+| `0x0806` | `0x806001` | `tzbsp_pil_unlock_area` | 1 | Unlock a subsystem's memory area — [zeroes it first](#unlocking-a-region-tzbsp_pil_unlock_area-smc-0x806) |
 | `0x0807` | `0x807001` | `tzbsp_pil_is_subsystem_supported` | 1 | Is a subsystem supported |
 | `0x0808` | `0x808001` | `tzbsp_pil_is_subsystem_mandated` | 1 | Is a subsystem mandated |
 | `0x0c01` | `0xc01001` | `tzbsp_write_lpass_qdsp6_nmi` | 1 | NMI to the LPASS Hexagon |
@@ -155,6 +155,37 @@ This reconciles the two TZ calls already documented in [SBL3](./sbl3.md): `boot_
 ### Peripheral Image Loader (PIL)
 
 The PIL (`tzbsp_pil_*`, the `Initializing PIL` path) is how the non-secure world brings up the other processors (modem/MSS, audio DSP/LPASS, etc.): the HLOS hands TrustZone an image and a memory area, TrustZone authenticates it, protects its memory with the **XPU**, and releases the subsystem from reset. The subsystem names appear in the memory-map strings (`LPASS`, `MMSS_IMEM`, `SYS_IMEM`, …). Ten subsystem slots are initialised at start-up.
+
+The ten slots live in the array `dword_2A02C020` (`0x208` bytes, cleared by `sub_2A0008E0`), one `0x34`-byte record per channel. The channel number is the PAS peripheral id used by [qcpil8930.sys](../drivers/qcpil8930.md) (1 = ADSP/Q6, 4 = modem SW, 5 = modem FW, 6 = WCNSS). Within a record, `+0x04` holds the registered image and `+0x2C` (index 11) holds the **state** (3 = authenticated / running; reset to 1 once the region is unlocked).
+
+#### Unlocking a region (`tzbsp_pil_unlock_area`, SMC `0x806`)
+
+This is the command [qcpil8930.sys](../drivers/qcpil8930.md) sends on an image **unload** (IOCTL `0x9C412408`) and that [qccdi8930.sys](../drivers/qccdi8930.md)'s `SetMemoryProtection` sends before a crash dump. **It scrubs the region to zero as it unlocks it** — the decrypted subsystem image is never handed back to the non-secure world.
+
+`tzbsp_pil_unlock_area(ch)` (`sub_2A000480`):
+
+1. Rejects `ch == 7` and the "PIL not ready" case (`sub_2A00359E`). If the slot has no image (`+0x04 == 0`) it does nothing.
+2. `sub_2A003542(ch, 0)` runs the per-subsystem pre-step (one of `sub_2A00A0F4`/`…A1EC`/`…A20C`/`…A13E`/`…A33C` for channels 1/4/5/6/9).
+3. Chooses how to unlock:
+   - if the state (`+0x2C`) **is 3** (running): `tzbsp_pil_unlock_xpu` (`sub_2A000B12`, **no scrub**) when the runtime check `sub_2A003344` is true, otherwise `tzbsp_pil_unlock_xpu_zero` (`sub_2A000B46`, **scrub**);
+   - if the state **is not 3**: `tzbsp_pil_unlock_xpu` (no scrub).
+4. `sub_2A0009BC` clears the `0x34`-byte slot and sets the state back to 1.
+
+Both unlock variants call `sub_2A003754(ch, zero)` with `zero = 0` (plain) or `1` (zeroing). For each run of the subsystem's memory, when `zero != 0` it does:
+
+```c
+_rt_memclr_A(run_start, run_end - run_start);   // wipe the region
+tzbsp_dcache_flush_region(run_start, run_end - run_start);
+```
+
+and then drops the XPU protection (`sub_2A00251C`, `tzbsp_blist_disable_s_area`).
+
+The branch selector `sub_2A003344` is `MEMORY[0x2A03C6F8] != 0 || (sub_2A0032FC(1) | dword_2A029158) == 0`, where `dword_2A029158` is bit 5 of the hardware register `0x1BA00224` (a security/fuse status) — i.e. the no-scrub path depends on device fuses, not on anything the caller controls. On a retail/engineering Lumia 520 the selector is **false**, so unlocking a running subsystem (state 3) always takes the **zeroing** path.
+
+> [!NOTE]
+> Consequence for reverse engineering: with the **stock** `TZ`, there is **no HLOS/SMC path that exposes a decrypted subsystem image** (modem, ADSP, WCNSS) to the apps processor. Every unlock of a running secure region zeroes it first, so [qccdi8930.sys](../drivers/qccdi8930.md#dump-segments)'s crash dump of `AMSS`/`ADSP`/`WCN`, an image unload followed by a read, and an SBL3 RAM dump of the carve-out all return zeros (verified on the WCNSS region `0x8F000000`–`0x8F700000`, 2026-12-20).
+>
+> But the scrub is only `TZ` code, and `TZ` is **not authenticated on a wpi-unlocked phone** (SBL1's `HACK` clears `GlobalIsSecurityEnabled` and the flashed [SBL2](./sbl2.md#image-authentication) does not check it). So a **one-byte patch to the `TZ` partition** turns `tzbsp_pil_unlock_xpu_zero`'s scrub argument from `1` to `0` (`0x2A000B5C` `MOVS R1,#1` → `MOVS R1,#0`; `TZ.img` file offset `0xB84`, `0x01` → `0x00`), after which an unload leaves the decrypted image in place: this was used to read back the decrypted WCNSS/RIVA firmware (≈2.0 MiB of code and strings instead of zeros, 2026-12-20). See [Dump the decrypted WCNSS firmware](../wcnss_firmware_dump/README.md). Without patching `TZ`, the alternatives are offline decryption of the `.mbn` using the keys in the [SSD keystore](#ssd-secure-software-download), or JTAG access to the running subsystem.
 
 ### QFPROM fuses and anti-rollback
 
@@ -236,7 +267,9 @@ Each of these first protects `0x8F702000`–`0x8F704000` with the XPU (`tzbsp_ex
 
 ### XPU / memory protection
 
-`tzbsp_exec_protect_memory2` (command `0x3001`) programs the **XPU** (eXtended memory Protection Unit) so a region belongs to a subsystem and can't be touched by others. The XPU error handler (`xpu: >>> [%u] XPU error dump …`) decodes the fault: master id, VMID, physical address, bus flags. The protectable regions are named in the table at `0x2A028120` (`CFPB0`, `SDCC1`, `BAM_DMA`, `RPM_MSGRAM`, `APSS_L2_TCM`, `MMSS_IMEM`, `SYS_IMEM`, `LPASS`, …).
+`tzbsp_exec_protect_memory2` (command `0x3001`, `sub_2A001910`) programs the **XPU** (eXtended memory Protection Unit) so a region belongs to a subsystem and can't be touched by others. The XPU error handler (`xpu: >>> [%u] XPU error dump …`) decodes the fault: master id, VMID, physical address, bus flags. The protectable regions are named in the table at `0x2A028120` (`CFPB0`, `SDCC1`, `BAM_DMA`, `RPM_MSGRAM`, `APSS_L2_TCM`, `MMSS_IMEM`, `SYS_IMEM`, `LPASS`, …).
+
+This SMC is **not** a way for the HLOS to open a subsystem's memory: both directions validate the region with `sub_2A001118` = `tzbsp_blist_is_ns_area`, so it only acts on **non-secure** areas (protect sets one aside, unprotect gives it back). It keeps its own table of at most 4 such regions (`dword_2A02CF90`), and its unprotect path `sub_2A009738` does **not** find a PIL/subsystem carve-out there (returns `-118`) — and, like the PIL unlock, it `_rt_memclr_A`s the region before releasing it. So there is no `0x3001` path to read a secure subsystem region such as the WCNSS image at `0x8F000000`; see [the PIL unlock](#unlocking-a-region-tzbsp_pil_unlock_area-smc-0x806).
 
 ### DCVS and CPU control
 

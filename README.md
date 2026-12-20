@@ -29,6 +29,8 @@ All about Nokia Lumia 520
 
 ## [Dump the Boot ROM (PBL)](content/boot_rom_dump/README.md)
 
+## [Dump the decrypted WCNSS firmware](content/wcnss_firmware_dump/README.md)
+
 ## [UEFI modules](content/uefi_modules/README.md)
 
 ## [Physical Memory Mapping](content/memory/README.md)
