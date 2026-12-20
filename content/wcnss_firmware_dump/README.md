@@ -260,6 +260,7 @@ It corresponds to the runtime address `0x2A000B5C`
 
 ## See also
 
+- [WCNSS (RIVA) firmware](../wcnss_firmware/README.md) — what the dumped image contains.
 - [TZ (TrustZone)](../boot/tz.md) — the PIL unlock, the scrub, and the SSD keys.
 - [SBL2](../boot/sbl2.md) — loads and (only with secure boot on) authenticates `TZ`.
 - [Unlock the bootloader](../unlock_bootloader/Readme.md) — why unsigned `TZ`/SBL run.

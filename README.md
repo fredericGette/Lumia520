@@ -31,6 +31,8 @@ All about Nokia Lumia 520
 
 ## [Dump the decrypted WCNSS firmware](content/wcnss_firmware_dump/README.md)
 
+## [WCNSS (RIVA) firmware](content/wcnss_firmware/README.md)
+
 ## [UEFI modules](content/uefi_modules/README.md)
 
 ## [Physical Memory Mapping](content/memory/README.md)
