@@ -30,7 +30,7 @@ eMMC 8GB
 SD (Secure Digital) Card max 64GB microSD, microSDXC  
 BL-5J 1430 mAh battery  
 4-inch IPS LCD, 480x800 resolution  
-Rear camera 5 MP (2592 x 1944 pixels) autofocus, f/2.4, 28mm (wide), 1/4.0", autofocus  
+Rear camera 5 MP (2592 x 1944 pixels) autofocus, f/2.4, 28mm (wide), 1/4.0", autofocus. Two models of sensor, see [Rear camera sensors](#rear-camera-sensors)  
 720p@30fps  
 Bluetooth 4.0, A2DP, LE/ aptX (Windows Phone 8.1 Denim update)  
 Micro-USB 2.0  
@@ -107,6 +107,28 @@ Back:
 ## Synaptics S2202B Touchscreen Controller (genuine)
 ![front](DSC00518.JPG)  
 ![back](DSC00517.JPG)  
+
+## Rear camera sensors
+
+The rear camera of the Lumia 520 has one of two models of sensor. Both have been seen on a Lumia 520, the second one on a RM-914:
+
+| | Sensor A ("Raisu_ST") | Sensor B ("Tata_Sharp") |
+|---|---|---|
+| Model id (SMIA register `0x0000`) | `0x07A3` (1955) | `0x03BB` (955) |
+| Revision (`0x0002`) | 2 | 3 |
+| Manufacturer id (`0x0003`) | `0x01` | `0x0A` |
+| Tuning label in the configuration file | `Raisu_ST CS2.1` | `Tata_Sharp es2.1` |
+| Configuration file ([CDCC data](../drivers/qccamsensor8930.md#cdcc-data-dcc-files)) | `0107A302.dcc` | `0A03BB03.dcc` |
+| Raw output size | 2600 x 1948 | 2600 x 1948 |
+| Image orientation (`0x0101`) set by the driver | 3 (mirrored and flipped) | 0 |
+| Pixel order (`0x0006`) with this orientation | 3 | 0 |
+| Bayer order of the raw frames | GBRG | GRBG |
+
+The name of the configuration file is the manufacturer id, the model id and the revision. The tuning labels suggest that the manufacturer `0x01` is ST and `0x0A` is Sharp (not confirmed).
+
+The Bayer order is the one seen in still mode with [wp81RawCamDump](https://github.com/fredericGette/wp81RawCamDump). It follows the orientation: the sensor `0x07A3` also has the pixel order 0 when its orientation is 0. [qccamsensor8930.sys](../drivers/qccamsensor8930.md) rotates the models `0x07A3` and `0x03BB` only when the manufacturer id is 1, so not the sensor B ("Tata_Sharp"). Red and blue are exchanged when the raw frames of one sensor are read with the order of the other: read the register `0x0006` (0 = GRBG, 1 = RGGB, 2 = BGGR, 3 = GBRG) after the configuration of the resolution, instead of assuming the order.
+
+The [firmware documentation](../sensor_firmware/README.md) is about the sensor `0x07A3`.
 
 # Similar phones:  
 Nokia Lumia 720 (MSM8227)  

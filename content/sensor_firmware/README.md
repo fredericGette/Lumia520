@@ -1,6 +1,8 @@
 # Rear camera sensor firmware
 
-The rear camera sensor (SMIA model `0x07A3`, revision 2, I2C address 0x20, see [qccamsensor8930.sys](../drivers/qccamsensor8930.md)) contains an 8051-compatible microcontroller. Its program is a mask ROM, plus a RAM patch that [qccamsensor8930.sys](../drivers/qccamsensor8930.md#cdcc-data-dcc-files) uploads from `0107A302.dcc` at every sensor power on (694 bytes of code at `0xF800–0xFAB5`).
+The Lumia 520 has one of [two models of rear camera sensor](../components/README.md#rear-camera-sensors). This page is only about the model `0x07A3`: the firmware of the other one (`0x03BB`, configuration file `0A03BB03.dcc`) hasn't been read.
+
+This sensor (SMIA model `0x07A3`, revision 2, I2C address 0x20, see [qccamsensor8930.sys](../drivers/qccamsensor8930.md)) contains an 8051-compatible microcontroller. Its program is a mask ROM, plus a RAM patch that [qccamsensor8930.sys](../drivers/qccamsensor8930.md#cdcc-data-dcc-files) uploads from `0107A302.dcc` at every sensor power on (694 bytes of code at `0xF800–0xFAB5`).
 
 The ROM was read with [wp81RawCamDump](https://github.com/fredericGette/wp81RawCamDump) (`tools/sensor_rom_dump`): a replacement for the patch routine `0xF90F` (run by the ROM at each stream start) copies 8 bytes of code memory (`MOVC A,@A+DPTR`) to the scratch registers `0x35F7–0x35FE`, which the phone reads back over I2C. The sensor is power cycled for each 8-byte chunk, so the 16 KB took about one hour.
 

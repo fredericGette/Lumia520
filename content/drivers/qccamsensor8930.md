@@ -22,7 +22,7 @@ The driver doesn't use its `Parameters` key. The values are read with `ZwOpenKey
 | `HKLM\Software\OEM\Nokia\Camera\FFC\…` | same values | | Read instead of the `RFC` ones when the CSI interface is 1 (never the case in this driver) |
 | `HKLM\Software\Microsoft\ManufacturingOS` | ManufacturingMode | ? | Read in `sub_4086E8`, but the variable is cleared just after the read: no effect ? |
 
-The rotation flag is also XOR-ed with 3 for the sensor models 0x03BB and 0x07A3 when the revision byte is 1 ("camera model specific rotation applied").  
+The rotation flag is also XOR-ed with 3 for the sensor models 0x03BB and 0x07A3 when the manufacturer id (SMIA register 0x0003) is 1 ("camera model specific rotation applied", in `sub_40816C`; the identity is read by `sub_40A080`). Of the [two rear camera sensors](../components/README.md#rear-camera-sensors) of the Lumia 520, it applies to `0107A302` (orientation register 0x0101 = 3) but not to `0A03BB03` (manufacturer 0x0A, 0x0101 = 0). The orientation changes the Bayer order of the raw frames: GBRG for the first one, GRBG for the second one.  
 The `DbgPrintEx` output of the log function (`sub_401A44`) is enabled by `dword_443FBC`, which is never written: when `TraceEnable` ≠ 1 the log strings are dropped.
 
 GUID of the ETW provider (manifest based, only registered when `TraceEnable` = 1, shared with the other camera drivers):  
@@ -112,7 +112,7 @@ The CDCC file is the per-module configuration of the sensor: a list of sensor re
 
 Reading (`sub_4086E8`, call to `sub_4085D4` → `sub_402108`): the whole file is read into a 0xC800-byte buffer, its size is taken from bytes 06-07 (big-endian), checked against 0xC800 ("CDCC Size of %d bytes is larger than max allowed %d bytes"), and the data is copied into the SMIA++ context (`+0x2A808` pointer, `+0x2A80C` size: the buffer returned by [command 51 GetCDCCData](#commands-5153-getcdccdata-getinfonvmdata-getinforawnvmdata)). It is then applied by `cam_drv_config_set`, called through a function table (`dword_44B048` `+0x0C`); "failed getting CDCC data for sensor ID = %x" when the file can't be read.
 
-Files on the Lumia 520 (`C:\Windows\System32\Drivers`, all dated 2015-06-17): `01022F02`, `01022F03`, `01022F05` (13147–13150 bytes), `0103BB00`, `0103BB01`, `0107A300`, `0107A301`, `0107A302` (43475 bytes), `0A03BB01`…`03`, `0A6A3001`…`03`, `0B017001`, `0C21AC67`, `0C562301`…`03`, `0C563A01`…`03`, `10444101`, `10504101`, `10504102`. The rear camera of the Lumia 520 is `0107A302` (model 0x07A3, revision 2).
+Files on the Lumia 520 (`C:\Windows\System32\Drivers`, all dated 2015-06-17): `01022F02`, `01022F03`, `01022F05` (13147–13150 bytes), `0103BB00`, `0103BB01`, `0107A300`, `0107A301`, `0107A302` (43475 bytes), `0A03BB01`…`03`, `0A6A3001`…`03`, `0B017001`, `0C21AC67`, `0C562301`…`03`, `0C563A01`…`03`, `10444101`, `10504101`, `10504102`. The name is the manufacturer id, the model id and the revision. The rear camera of the Lumia 520 is `0107A302` (model 0x07A3, revision 2) or `0A03BB03` (model 0x03BB, revision 3), see [Rear camera sensors](../components/README.md#rear-camera-sensors).
 
 File layout (big-endian), from `0107A302.dcc`:  
 | Bytes | Value | Comment |
