@@ -43,7 +43,7 @@ Copyright (c) 2004,2005,2006,2007,2009 by QUALCOMM, Incorporated.
   [wpi](https://github.com/fredericGette/wpi) / WPInternals / WDRT).
 - Python 3 on the `PATH`.
 - SSH to the phone ([wp81Sshd](../developer_device/README.md)) and the
-  `wp81powertool` + `wp81WcnDump` driver already deployed on it (see
+  `wp81powertool` + `wp81MemDump` driver already deployed on it (see
   [How it works](#how-it-works)).
 - A way to **power-cycle / reboot** the phone by hand: the dump takes Wi-Fi
   down, so an SSH-over-Wi-Fi session drops during it (see step 5).
@@ -112,22 +112,24 @@ loads and runs — confirmed: the phone reboots and rejoins Wi-Fi normally.
 
 ### The dump path
 
-`wp81powertool --dump-wcn` (from the `wp81powertool` project) + the
-`wp81WcnDump.sys` kernel driver do the read:
+`wp81powertool --dump wcn` (from the `wp81powertool` project) + the
+`wp81MemDump.sys` kernel driver do the read:
 
 1. Load/open the driver while networking is still up.
-2. `PilUnloadWcn()` opens `\\.\PIL` and sends IOCTL `0x9C412408`
+2. The tool opens `\\.\PIL` and sends IOCTL `0x9C412408`
    (`IOCTL_PIL_UNLOAD_IMAGE`) with the WCN RPE-client GUID
    `{93367D0F-35CE-4EC4-8E38-BB33030C58B2}` to
    [qcpil8930.sys](../drivers/qcpil8930.md), which runs the SMC `0x806` unlock on
    channel 6. **This kills Wi-Fi / BT / FM** (Wi-Fi *is* the WCNSS).
-3. One IOCTL (`IOCTL_WCNDUMP_DUMP`): the driver `MmMapIoSpace(0x8F000000,
-   0x700000, MmNonCached)` and writes `C:\Data\Users\Public\wcn.bin` from the
-   kernel — so it completes locally even though Wi-Fi (and the SSH session)
-   just dropped.
+3. One IOCTL (`IOCTL_MEMDUMP_DUMP`): the tool passes the carve-out base, size and
+   output path for the chosen region (for `wcn`: `0x8F000000`, `0x700000`,
+   `wcn.bin`), and the driver `MmMapIoSpace(0x8F000000, 0x700000, MmNonCached)`
+   and writes `C:\Data\Users\Public\wcn.bin` from the kernel — so it completes
+   locally even though Wi-Fi (and the SSH session) just dropped.
 
-The driver must be test-signed and registered (service `wp81WcnDump`, loaded by
-`NtLoadDriver`); the exe registers/loads it automatically on first use.
+The driver must be test-signed and registered (service `wp81MemDump`, loaded by
+`NtLoadDriver`); the exe registers/loads it automatically on first use. The same
+driver dumps the other subsystem carve-outs (`--dump amss-sw|amss-fw|adsp`).
 
 ---
 
@@ -179,13 +181,13 @@ Leave mass-storage mode and let the phone boot normally. It now runs the patched
 ### 4. Dump the carve-out
 
 The dump unloads WCNSS, so **Wi-Fi drops mid-command** and the SSH session dies.
-A plain foreground `--dump-wcn` still finishes locally (an abrupt Wi-Fi loss
+A plain foreground `--dump wcn` still finishes locally (an abrupt Wi-Fi loss
 does not kill the running process), but then the phone has no network until a
 reboot — and a cleanly-closed SSH channel *does* kill a detached child, so chain
 the reboot into the **same** foreground command:
 
 ```bat
-cd /d C:\Data\Users\Public & wp81powertool.exe --dump-wcn & shutdown /r /t 8 /f
+cd /d C:\Data\Users\Public & wp81powertool.exe --dump wcn & shutdown /r /t 8 /f
 ```
 
 The SSH call will hang when Wi-Fi drops (expected). The driver writes
@@ -241,8 +243,8 @@ created, is the stock image.)
 | [`tools/wcn_elf.py`](tools/wcn_elf.py) | WCNSS-specific wrapper: `raw2elf` + the 16 vector/handler symbols + the 5 named `.mbn` sections. |
 
 The dump itself uses two external projects, not shipped here:
-`wp81powertool` (`--dump-wcn`, `--pil-unload-wcn`; the `\\.\PIL` IOCTL
-`0x9C412408` with GUID `{93367D0F-…}`) and the `wp81WcnDump.sys` kernel driver
+`wp81powertool` (`--dump wcn`; the `\\.\PIL` IOCTL `0x9C412408` with GUID
+`{93367D0F-…}`) and the `wp81MemDump.sys` kernel driver
 (`MmMapIoSpace(0x8F000000, 0x700000)` → `wcn.bin`).
 
 The TZ patch offset is a file offset from the start of the image (it includes
