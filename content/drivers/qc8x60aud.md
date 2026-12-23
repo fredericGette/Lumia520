@@ -149,7 +149,7 @@ Inputbuffer:
 | 08-0B | ? | Parameter size ? (copied to the Q6 message `+0x14`) |
 | 0C-… | ? | Parameter data (its address is passed in the Q6 message `+0x18`) |
 
-The handler gets the Q6 entry point (`sub_414DB4`: `IoGetDeviceInterfaces({5F51A34C-…})` + `IoGetDeviceObjectPointer` + `IOCTL 0xADAD2BA1`), builds a 28-byte message `{ session ?, ?, 1, 0x10005010, in[0], in[2], &in[3] }` (the first two dwords come from the topology object, `sub_406D7C`) and calls `entry(0x10003, 0xADAD2BCD, &message, 28)`. Completed with `STATUS_SUCCESS` when the call returns 0.  
+The handler gets the Q6 entry point (`sub_414DB4`: `IoGetDeviceInterfaces({5F51A34C-…})` + `IoGetDeviceObjectPointer` + `IOCTL 0xADAD2BA1`), builds a 28-byte message `{ session ?, ?, 1, 0x10005010, in[0], in[2], &in[3] }` (the first two dwords come from the topology object, `sub_406D7C`) and calls `entry(0x10003, 0xADAD2BCD, &message, 28)`. Completed with `STATUS_SUCCESS` when the call returns 0. `0x10005010` is the ID of the SRS TruMedia module in the [ADSP firmware](../adsp_firmware/README.md#effects).  
 `sub_414DB4` never dereferences the file object returned by `IoGetDeviceObjectPointer`: each request leaks a reference.
 
 ---

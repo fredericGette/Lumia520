@@ -1,7 +1,7 @@
 ## Qcadsp8930.sys
 
 ADSP (LPASS / QDSP6 audio DSP) subsystem driver.  
-It loads the ADSP image through [qcpil8930.sys](./qcpil8930.md), releases the QDSP6 from reset, waits for it to come up through [qcsmsm8930.sys](./qcsmsm8930.md), then publishes its device interface. It doesn't talk to the audio firmware itself: that's done by [qcq6ad8930.sys](./qcq6ad8930.md) (APR over SMD), which this driver feeds with the Dolby/third-party audio license (`AUDIO.PROVISION`).  
+It loads the ADSP image through [qcpil8930.sys](./qcpil8930.md), releases the QDSP6 from reset, waits for it to come up through [qcsmsm8930.sys](./qcsmsm8930.md), then publishes its device interface. It doesn't talk to the audio firmware itself (see [ADSP (LPASS) firmware](../adsp_firmware/README.md)): that's done by [qcq6ad8930.sys](./qcq6ad8930.md) (APR over SMD), which this driver feeds with the Dolby/third-party audio license (`AUDIO.PROVISION`).  
 It also handles the ADSP crashes: there's no SubSystem Restart, every crash (watchdog bite or fatal error) bug checks the phone.  
 It's a client of the RPE notifier [qcrpen8930.sys](./qcrpen8930.md) (client name `ADSP`), and it sends the SSR notifications of the WCN subsystem to the ADSP through the SMD channel `sys_mon`. Its RPE state 5 is a prerequisite of the modem driver [qcamss8930.sys](./qcamss8930.md#rpe): the modem is never loaded before the ADSP.  
 The PDB path embedded in the binary is `E:\build_e\subtask\E05A4CC0_98\output\audio\fre\qcadsp8930.pdb`.
