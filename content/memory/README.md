@@ -181,10 +181,18 @@ Each GSBI (General Serial Bus Interface) has a 0x20-byte control block at its ba
 
 | Start | Length | Description | Source |
 |-------|--------|-------------|--------|
+| 0x28000000 | 0x1000 | LPASS clock control | [ADSP firmware](../adsp_firmware/README.md#registers-and-internal-memories) |
+| 0x28009000 | 0x1000 | Audio timer (AV timer, Bluetooth / FM audio synchronisation) | [ADSP firmware](../adsp_firmware/README.md#registers-and-internal-memories) |
 | 0x28080000 | 0x4000 | SLIMbus controller, `\_SB.SLM1` | [qcslimbus8930.sys](../drivers/qcslimbus8930.md) |
 | 0x28084000 | 0x2000 | LPASS BAM (`"LPASS_BAM"`, SLIMbus data ports), `\_SB.BAM2` | [qcbamdmux8930.sys](../drivers/qcbamdmux8930.md#lumia-520-acpi-nodes), [qcslimbus8930.sys](../drivers/qcslimbus8930.md) |
+| 0x28100000 | 0x10000 | Audio interface (I²S / PCM ports and DMA) | [ADSP firmware](../adsp_firmware/README.md#registers-and-internal-memories) |
 | 0x28400000 | 0x20000 | ADSP (LPASS QDSP6) memory, dumped on crash | `CONF` of `\_SB.ADSP` ([qcadsp8930.sys](../drivers/qcadsp8930.md)), [qccdi8930.sys](../drivers/qccdi8930.md#example-of-memory-regions) |
 | 0x28800010 | 4 | `LPASS_QDSP6SS_STOP`: writing 1 sends an NMI to the QDSP6 to stop it (hardcoded) | [qcadsp8930.sys](../drivers/qcadsp8930.md) |
+| 0x28880000 | 0x4000 | ADSP watchdog (0x28882000) | [ADSP firmware](../adsp_firmware/README.md#registers-and-internal-memories) |
+| 0x28885000 | 0x1000 | IPC interrupts from the ADSP to the other processors | [ADSP firmware](../adsp_firmware/README.md#registers-and-internal-memories) |
+| 0x28890000 | 0x10000 | ADSP interrupt configuration | [ADSP firmware](../adsp_firmware/README.md#registers-and-internal-memories) |
+| 0x288B0000 | 0x1000 | ADSP SPM / SAW | [ADSP firmware](../adsp_firmware/README.md#registers-and-internal-memories) |
+| 0x28C00000 | 0x20000 | ADSP TCM (size mapped by the firmware) | [ADSP firmware](../adsp_firmware/README.md#registers-and-internal-memories) |
 
 ## Main memory (SDRAM)
 
@@ -204,7 +212,7 @@ The main memory (EBI1) starts at 0x80000000 and is 512 MB long (0x20000000, up t
 | 0x8143D000 | 0x3000 (12 KB) | 0x81440000 | TrustZone TPM control area ? `\_SB.SCM0` resource 2 | [qcscm8930.sys](../drivers/qcscm8930.md#acpi-memory-resources) |
 | 0x89000000 | 0x4400000 (68 MB) | 0x8D400000 | Modem software image (Q6SW, AMSS) | `CONF` of [`\_SB.AMSS`](../drivers/qcamss8930.md), [qccdi8930.sys](../drivers/qccdi8930.md#lumia-520-acpi-nodes) |
 | 0x8D400000 | 0x600000 (6 MB) | 0x8DA00000 | Modem firmware image (Q6FW) | `CONF` of [`\_SB.AMSS`](../drivers/qcamss8930.md), [qccdi8930.sys](../drivers/qccdi8930.md#lumia-520-acpi-nodes) |
-| 0x8DA00000 | 0x1800000 (24 MB) | 0x8F200000 | LPASS / ADSP image. The crash dump table of qccdi8930.sys only uses 0x8DA00000–0x8EC00000 | `CONF` of `\_SB.ADSP` ([qcadsp8930.sys](../drivers/qcadsp8930.md)), [qccdi8930.sys](../drivers/qccdi8930.md#example-of-memory-regions) |
+| 0x8DA00000 | 0x1800000 (24 MB) | 0x8F200000 | LPASS / ADSP image. The [firmware](../adsp_firmware/README.md#memory-map) only uses 0x8DA00000–0x8EC00000 (18 MB). The crash dump table of qccdi8930.sys only uses 0x8DA00000–0x8EC00000 | `CONF` of `\_SB.ADSP` ([qcadsp8930.sys](../drivers/qcadsp8930.md)), [qccdi8930.sys](../drivers/qccdi8930.md#example-of-memory-regions) |
 | 0x8F000000 | 0x700000 (7 MB) | 0x8F700000 | WCNSS (RIVA) image, entry point 0x8F001228 ([qcpil8930.sys](../drivers/qcpil8930.md)). The `CONF` of `\_SB.RIVA` only gives 0x8F200000–0x8F700000 (5 MB) | [qccdi8930.sys](../drivers/qccdi8930.md#example-of-memory-regions), [qcwcn8930.sys](../drivers/qcwcn8930.md#lumia-520-acpi-node) |
 | 0x8FB00000 | 0x300000 (3 MB) | 0x8FE00000 | Remote file system (RMTFS) shared buffer of the modem EFS, `\_SB.RFS0` ? | [qcremotefs8930.sys](../drivers/qcremotefs8930.md#shared-memory-buffer) |
 | 0x8FF00000 | 0x100000 (1 MB) | 0x90000000 | [SBL3](../boot/sbl3.md) during the boot. Dumped with the modem (`CONF` of `\_SB.AMSS`) | [qcamss8930.sys](../drivers/qcamss8930.md), [qccdi8930.sys](../drivers/qccdi8930.md#lumia-520-acpi-nodes) |

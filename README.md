@@ -33,6 +33,8 @@ All about Nokia Lumia 520
 
 ## [WCNSS (RIVA) firmware](content/wcnss_firmware/README.md)
 
+## [ADSP (LPASS) firmware](content/adsp_firmware/README.md)
+
 ## [UEFI modules](content/uefi_modules/README.md)
 
 ## [Physical Memory Mapping](content/memory/README.md)
