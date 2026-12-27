@@ -1,8 +1,8 @@
 ## ngp_pos.dll
 
 Common library of the network positioning of Nokia (`posclient`): system functions, network, encryption, XML, and the classes that describe the cells, the Wi-Fi access points and the positions.  
-In spite of its name it doesn't compute any position. That's done by `ngp_aop.dll` (not analysed here), which is its main user. `ngp_pos.dll` also contains the converter of the measurements (cells, Wi-Fi, GNSS) given by [ngp_svc.exe](../applications/ngp_svc.md#network-positioning).  
-It's imported by `ngp_aop.dll` (534 functions), [ngp_slp.dll](./ngp_slp.md) (26: threads, timers, files, identity of the phone) and [ngp_svc.exe](../applications/ngp_svc.md) (18: `PositionEstimate` only).
+In spite of its name it doesn't compute any position. That's done by [ngp_aop.dll](./ngp_aop.md), which is its main user. `ngp_pos.dll` also contains the converter of the measurements (cells, Wi-Fi, GNSS) given by [ngp_svc.exe](../applications/ngp_svc.md#network-positioning).  
+It's imported by [ngp_aop.dll](./ngp_aop.md) (534 functions), [ngp_slp.dll](./ngp_slp.md) (26: threads, timers, files, identity of the phone) and [ngp_svc.exe](../applications/ngp_svc.md) (18: `PositionEstimate` only).
 
 Location on the phone: ? (the library itself uses the folder `C:\PROGRAMS\nGPSvc`).  
 
@@ -81,7 +81,7 @@ Type `posclient::Status`. It's returned by the methods, or thrown as a C++ excep
 
 #### SystemInfo
 
-The identity of the phone isn't read from the system. It's a set of global variables, which another module has to fill with the setters. Only `ngp_aop.dll` imports them.
+The identity of the phone isn't read from the system. It's a set of global variables, which another module has to fill with the setters. Only [ngp_aop.dll](./ngp_aop.md#positioning-object) imports them. It calls them on request of its host, but no such request was found in [ngp_svc.exe](../applications/ngp_svc.md): the values could stay empty ?
 
 | Function | Value |
 |----------|-------|
@@ -167,7 +167,7 @@ The other interfaces are ignored. An `IConnection` contains:
 - Windows chooses the connection. The mask is only checked afterwards: if an interface of another type sent data during the request, the result is 13.
 
 > [!NOTE]
-> The download is in clear text, and this library doesn't check the content of the file. A possible check would be in `ngp_aop.dll`, which chooses the server and uses the files.
+> The download is in clear text, and this library doesn't check the content of the file. [ngp_aop.dll](./ngp_aop.md#radio-maps), which chooses the server and uses the files, decrypts them with a constant key, and no signature check was found in it.
 
 ### Encryption
 
@@ -186,7 +186,7 @@ The key and the initialisation vector are given by the caller. The last key is k
 
 ### Measurements
 
-`WPRadioAdaptation` (0x4C bytes) is the bridge between `ngp_aop.dll` and the object of the host that supplies the measurements (`IMeasurementsAdaptation`, `nGpAopAdaptation` in [ngp_svc.exe](../applications/ngp_svc.md#network-positioning)). There's only one per process, with a counter of users: `RadioAdaptationFactory::create` creates it, `IRadioAdaptation::open` returns it only if it already exists.
+`WPRadioAdaptation` (0x4C bytes) is the bridge between [ngp_aop.dll](./ngp_aop.md#measurements) and the object of the host that supplies the measurements (`IMeasurementsAdaptation`, `nGpAopAdaptation` in [ngp_svc.exe](../applications/ngp_svc.md#network-positioning)). There's only one per process, with a counter of users: `RadioAdaptationFactory::create` creates it, `IRadioAdaptation::open` returns it only if it already exists.
 
 | Offset | Size | Comment |
 |--------|------|---------|

@@ -3,7 +3,7 @@
 Client of the Nokia location server `slp.pos.nlp.nokia.com`: it carries the requests of the GNSS service in an HTTPS `POST` and gives back the answers.  
 Here "SLP" is the **Simple Location Protocol**, an XML and MIME format of Nokia ("SLP gateway", `SlpGw`). It isn't SUPL: the DLL contains no SUPL (ULP) code. The address of the SUPL server of the operator (H-SLP) isn't used here, it's given to the modem.  
 The DLL only transports the data: it doesn't decode the content of the requests and of the answers. It's a C++ library with one worker thread, one HTTPS connection at a time, and up to several requests in each `POST`.  
-It's imported by [ngp_svc.exe](../applications/ngp_svc.md#slp-gateway), which uses it to download the [assistance data](./ngp_core.md#assistance-data) of [ngp_core.dll](./ngp_core.md). It relies on [WINHTTP.dll](./winhttp.md) for the network and on [ngp_pos.dll](./ngp_pos.md) for the threads, the timers and the identity of the phone.
+It's imported by [ngp_svc.exe](../applications/ngp_svc.md#slp-gateway), which uses it to download the [assistance data](./ngp_core.md#assistance-data) of [ngp_core.dll](./ngp_core.md), and by [ngp_aop.dll](./ngp_aop.md) (services [`position`](./ngp_aop.md#online-positioning) and [`fingerprint`](./ngp_aop.md#upload)). It relies on [WINHTTP.dll](./winhttp.md) for the network and on [ngp_pos.dll](./ngp_pos.md) for the threads, the timers and the identity of the phone.
 
 Location on the phone: ? (its client certificate is in `C:\PROGRAMS\nGPSvc\cert`).  
 
@@ -214,7 +214,7 @@ It decides which requests take part in the `POST` (`sub_10012C24`), according to
 | Bit 4 set, bit 2 clear | 3 |
 | Bits 2 and 4 clear | 2 and 3 |
 
-If the request that started the `POST` isn't accepted, or was cancelled, nothing is sent. The requests of [ngp_svc.exe](../applications/ngp_svc.md#slp-gateway) always have the priority 3.
+If the request that started the `POST` isn't accepted, or was cancelled, nothing is sent. The requests of [ngp_svc.exe](../applications/ngp_svc.md#slp-gateway) always have the priority 3. [ngp_aop.dll](./ngp_aop.md) uses 3 for the positions, and 1 or 2 for the [upload of the fingerprints](./ngp_aop.md#upload), according to the age of the last one.
 
 #### Request
 

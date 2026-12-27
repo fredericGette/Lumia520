@@ -2,7 +2,7 @@
 
 Nokia/Microsoft GNSS engine service ("Next Generation Positioning" ?), service name `nGpSvc`. It's the process that answers the location requests queued by [Qcgnss.sys](../drivers/qcgnss.md).  
 `ngp_svc.exe` (223 624 bytes, 732 functions, C++, PDB `E:\build_e\subtask\9BE4833D_98\output\gnss\fre\ngp_svc.pdb`, build strings `Jan 28 2015` `15:58:14`) contains almost no positioning logic. It hosts a **message bus** implemented by [ngp_core.dll](../libraries/ngp_core.md), and connects it to the rest of the phone with a set of adapters: GNSS driver, GPS of the modem (QMI), cellular measurements (QMI), sensors, Wi-Fi scans, location server of Nokia (SLP), HTTP, files, power and audio state.  
-The decisions are taken in [ngp_core.dll](../libraries/ngp_core.md) (engine: decodes the client requests, chooses the sources, predicts the orbits), and in DLLs that aren't analysed here: `ngp_aop.dll` (network positioning from cells and Wi-Fi, based on the common library [ngp_pos.dll](../libraries/ngp_pos.md)) and `ngp_tp.dll` (navigation with the inertial sensors). [ngp_slp.dll](../libraries/ngp_slp.md) is the connection to the location server of Nokia.
+The decisions are taken in [ngp_core.dll](../libraries/ngp_core.md) (engine: decodes the client requests, chooses the sources, predicts the orbits), in [ngp_aop.dll](../libraries/ngp_aop.md) (network positioning from cells and Wi-Fi, based on the common library [ngp_pos.dll](../libraries/ngp_pos.md)), and in `ngp_tp.dll`, which isn't analysed here (navigation with the inertial sensors). [ngp_slp.dll](../libraries/ngp_slp.md) is the connection to the location server of Nokia.
 
 Location on the phone: ?  
 
@@ -13,7 +13,7 @@ The names of the QMI messages below don't come from the binary: they're the publ
 | DLL | Functions |
 |-----|-----------|
 | [qccium8930.dll](../libraries/qccium8930.md) | `qmi_client_notifier_init`, `qmi_client_get_service_list`, `qmi_client_init`, `qmi_client_register_error_cb`, `qmi_client_send_msg_sync`, `qmi_client_message_decode`, `qmi_client_release` |
-| ngp_aop.dll | `posclient::IPositioning::open`, `posclient::IMeasurementsAdaptation::extensionId` |
+| [ngp_aop.dll](../libraries/ngp_aop.md) | `posclient::IPositioning::open`, `posclient::IMeasurementsAdaptation::extensionId` |
 | [ngp_pos.dll](../libraries/ngp_pos.md) | `posclient::schema::PositionEstimate`: `create`, getters and setters |
 | [ngp_slp.dll](../libraries/ngp_slp.md) | `SlpGwFactory::createSlpGw`, `SlpGwRequestParam`: constructor, destructor, `setStringAttribute`, `setUIntAttribute`, `setPtrAttribute` |
 | CmOemUtil.dll | `ActivateCellularConnection`, `DeactivateCellularConnection` |
@@ -178,7 +178,7 @@ On a message 0x1100 with an element 0x1F0, `sub_41C900` reads the home network o
 
 The result is a message 0x1102 with one element per technology:
 
-| Element | Technology | Type given to `ngp_aop.dll` |
+| Element | Technology | Type given to [ngp_aop.dll](../libraries/ngp_aop.md) |
 |---------|------------|------|
 | 0x38 | GSM | 4 |
 | 0x48 | WCDMA | 8 |
@@ -193,13 +193,13 @@ The result is a message 0x1102 with one element per technology:
 
 ### Network positioning
 
-The thread `sub_4077F4` opens the `posclient` library (`IPositioning::open`) with an adaptation object (`nGpAopAdaptation`) that supplies the measurements:  
+The thread `sub_4077F4` opens the `posclient` library ([`IPositioning::open`](../libraries/ngp_aop.md#initoptions), with all its components) with an adaptation object (`nGpAopAdaptation`) that supplies the measurements:  
 - cells (message 0x1102), converted to a [structure of 2836 bytes](../libraries/ngp_pos.md#cells) (`sub_406FBC`)
 - [Wi-Fi access points](../libraries/ngp_pos.md#access-points) (message 0x7002, `sub_406D7C`). [ngp_pos.dll](../libraries/ngp_pos.md) ignores the ones whose SSID ends with `_nomap`
-- positions of the engine (message 0x1304, `sub_406C74`): given at most once per second, and only when both axes of the error ellipse are between 0.1 and 500 m. This could be how the library learns the position of the cells and access points ?
+- positions of the engine (message 0x1304, `sub_406C74`): given at most once per second, and only when both axes of the error ellipse are between 0.1 and 500 m. The library uses them to [learn the position of the cells](../libraries/ngp_aop.md#learning), and to record [fingerprints](../libraries/ngp_aop.md#fingerprint-collection) that it uploads to Nokia
 
 In the other direction, the library asks for cells (0x1100) and Wi-Fi scans (0x7000).  
-A message 0x6000 (`sub_4070B0`) requests a position (WORD at +0x0C = 3), or closes and reopens the library (2). The position is returned by `sub_40744C` in a message 0x6008: latitude and longitude, horizontal uncertainty (CEP / 1.52), and altitude when it's known. A failure is a message 0x6008 of 16 bytes with the code 2001.
+A message 0x6000 (`sub_4070B0`) sets the [mode](../libraries/ngp_aop.md#modes) of the positioning (WORD at +0x0C = 3; the byte at +0x10 is 1 for `LowPowerMode`, 2 for `AccurateMode`, `ZeroPowerMode` otherwise), or closes and reopens the library after deleting its stored data (2). The position is returned by `sub_40744C` in a message 0x6008: latitude and longitude, horizontal uncertainty (CEP / 1.52), and altitude when it's known. A failure is a message 0x6008 of 16 bytes with the code 2001.
 
 ### Wi-Fi scans
 
