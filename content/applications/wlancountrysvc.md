@@ -35,7 +35,7 @@ Files used other than the static imports.
 | File | How | Use |
 |------|-----|-----|
 | `\\.\WlanProxy` ([WlanProxyDriver.sys](../drivers/wlanproxydriver.md)) | `CreateFileW`, `DeviceIoControl` | Sets the country code of the Wi-Fi driver, see [IOCTL 0x122058](#ioctl-0x122058) |
-| COM server of CLSID `{9d27b916-4f17-4ee8-a71c-d84222993d64}` (DLL ?) | `CoCreateInstanceFromApp`, IID `{17ae6dc1-3723-4085-99ba-7160cdb8bfc1}` | "oemCellular" object: modem, power state (flight mode) and MCC notifications, see [Cellular listener](#cellular-listener). Also used by [ncsd.dll](../libraries/ncsd.md#readprlid) |
+| COM server of CLSID `{9d27b916-4f17-4ee8-a71c-d84222993d64}` (DLL ?) | `CoCreateInstanceFromApp`, IID `{17ae6dc1-3723-4085-99ba-7160cdb8bfc1}` | "oemCellular" object: modem, power state (flight mode) and MCC notifications, see [Cellular listener](#cellular-listener). Also used by [ncsd.dll](../libraries/ncsd.md#readprlid) and [ngp_svc.exe](./ngp_svc.md#phone-state) |
 
 No other file, process or registry value is used: there is no `LoadLibrary`, `CreateProcess` or `Reg*` call in the binary.
 

@@ -55,7 +55,7 @@ Files used other than the static imports.
 | `C:\test\WifiCsTestData{Connected,Disconnected,Collector}.log`, `C:\Data\Test\CredSharingLog`, `C:\data\test\FriendsTile.json` | files | Test logs and data |
 | MSXML6 {88d96a05-f192-11d4-a65f-0040963251e5}, {88d96a07-f192-11d4-a65f-0040963251e5} | `CoCreateInstance` | DOM document and schema cache |
 | `CLSID_Cellular` {3f9a55b0-8355-4ce4-b6d6-a65cac63db67} | `CoCreateInstance` (`CCellcoreAPI::Init`, 0x1006FAC8) | SIM and modem data; server not identified |
-| WinRT `Geolocator` | `RoActivateInstance` | Position, for the network tiles |
+| WinRT `Geolocator` ([Geolocation.dll](./geolocation.md#geolocator)) | `RoActivateInstance` | Position, for the network tiles |
 | [TaskSchedulerSvc.dll](./taskschedulersvc.md), Cortana rules service, Microsoft account tickets, `hotspothost.exe` | [RPC](#rpc-clients) | |
 
 ### Exports
@@ -364,7 +364,7 @@ All well-known, version 1, system scope. The symbolic names come from the symbol
 | 0x13920028A3BC1075 `WNF_ENTR_WIFI_POLICY_VALUE_CHANGED` | `ENTR`, 2 | 4: bit mask | Subscribed ([policies](#notifications)) |
 | 0x418A063EA3BC3875 `WNF_SHL_START_READY` | `SHL`, 7 | 4: 1 = ready | Subscribed |
 | 0x0992022FA3BC0875 `WNF_BLTH_BLUETOOTH_STATUS` | `BLTH`, 1 | 4 | Subscribed by `WiFiUxPlugin` |
-| 0x41950821A3BC1875 `WNF_LFS_MASTERSWITCH_STATE` | `LFS`, 3 | ? | Subscribed by `ProfileSharingUploadManager`: location switch |
+| 0x41950821A3BC1875 `WNF_LFS_MASTERSWITCH_STATE` | `LFS`, 3 | 4: non-zero = location on ([Geolocation.dll](./geolocation.md#wnf-states)) | Subscribed by `ProfileSharingUploadManager`: location switch |
 | 0x41C6193FA3B95C75 `WNF_RW_CA_ENABLED` | `RW`, 171 | 4 | Subscribed once the shell is ready: Cortana enabled (this one is permanent) |
 | 0x0288173EA3BC0875 `WNF_SYNC_REQUEST_PROBE` | `SYNC`, 1 | ? | Subscribed: captive portal probe |
 | 0x41941B20A3BC0875 `WNF_MUR_MEDIA_UI_REQUEST_WLAN` | `MUR`, 1 | ≥ 0x30 | Base name of the state of the interface, subscribed by `UiRequestManager` |

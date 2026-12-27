@@ -3,7 +3,7 @@
 Nokia camera "ESP" driver: a small mailbox between the camera driver and the rest of the system.  
 It controls no hardware: no resources, no peer device, no PnP or power callback. It only keeps a few global variables, written and read through IOCTLs:
 * [qccamavs8930.sys](./qccamavs8930.md#ioctl-0x222410-0x222414-0x222424--esp) tells it when the camera is powered on or off, and reads the last orientation and the thermal limit while the viewfinder runs.
-* An unidentified client (see [Clients](#clients)) gets a named event when the camera state changes, and writes the device orientation.
+* The camera orientation service [CamOriSvc.dll](../libraries/camorisvc.md) gets a named event when the camera state changes, and writes the device orientation.
 * The Windows thermal framework can set a thermal limit through `GUID_THERMAL_COOLING_INTERFACE`.
 
 KMDF 1.11, PDB path `e:\build_e\trwnwp045\workspace\Camera_to_8227\output\camera\ESP\fre\nokia_cam_esp.pdb`. Pool tag `0rcq`. The meaning of "ESP" isn't given in the binary.
@@ -20,7 +20,7 @@ It communicates with the following devices:
 | Device | Driver | Comment |
 |--------|--------|---------|
 | Interface `{E5FDE9D7-7A0E-4048-81BB-A77CAF7B349F}` (exposed) | [qccamavs8930.sys](./qccamavs8930.md#ioctl-0x222410-0x222414-0x222424--esp) | Client, opened with `IoGetDeviceObjectPointer` (`GENERIC_READ` \| `GENERIC_WRITE`). Sends 0x222410, 0x222414 and 0x222424 |
-| Interface `{E5FDE9D7-7A0E-4048-81BB-A77CAF7B349F}` (exposed) | ? | Client of 0x222400, 0x222408, 0x22240C, 0x222418 and 0x22241C, see [Clients](#clients) |
+| Interface `{E5FDE9D7-7A0E-4048-81BB-A77CAF7B349F}` (exposed) | [CamOriSvc.dll](../libraries/camorisvc.md) | Client of 0x222400, 0x222408 and 0x22240C, see [Clients](#clients) |
 | Query interface `{ECBE47A8-C498-4BB9-BD70-E867E0940D22}` (exposed) | thermal manager ? | See [Thermal limit](#thermal-limit) |
 
 ### Initialization
@@ -61,14 +61,14 @@ Name: `\BaseNamedObjects\CamDrvOrientationInterfaceUpdate`
 It's a notification event, created or opened by `IoCreateNotificationEvent` when [IOCTL 0x222400](#ioctl-0x222400) is received.  
 `sub_40108C` signals it with `KeSetEvent` each time the camera state changes (IOCTL 0x222410, IOCTL 0x222414, reader timeout).  
 > [!NOTE]
-> The driver never resets the event: the client has to do it. Before IOCTL 0x222400 is received there's nothing to signal: `sub_40108C` returns `STATUS_INVALID_SERVER_STATE` (0xC00000DC), which all its callers ignore. Each additional IOCTL 0x222400 opens the event again and leaks the previous handle.
+> The driver never resets the event. [CamOriSvc.dll](../libraries/camorisvc.md#open-sub_1000112c) creates it first, as an auto-reset event, so the driver opens that one and no reset is needed. Before IOCTL 0x222400 is received there's nothing to signal: `sub_40108C` returns `STATUS_INVALID_SERVER_STATE` (0xC00000DC), which all its callers ignore. Each additional IOCTL 0x222400 opens the event again and leaks the previous handle.
 
 ### Reader timeout
 
 The driver marks the camera as powered off by itself if the orientation is written but no longer read:
 1. Each [IOCTL 0x22240C](#ioctl-0x22240c) increments the counter `dword_403AA8`, before checking its parameters.
 2. IOCTL 0x222410, 0x222414, 0x222418 and 0x222424 reset the counter to 0, the last two before checking their parameters.
-3. When the counter goes above 1800, `sub_4011D4` calls the same function as [IOCTL 0x222414](#ioctl-0x222414): the camera is marked as powered off, the counter returns to 0 and the event is signaled. The record of the current IOCTL is still stored.
+3. When the counter goes above 1800, `sub_4011D4` calls the same function as [IOCTL 0x222414](#ioctl-0x222414): the camera is marked as powered off, the counter returns to 0 and the event is signaled. The record of the current IOCTL is still stored. With the 33 ms interval ? of [CamOriSvc.dll](../libraries/camorisvc.md), this takes about 1 minute.
 
 ### Thermal limit
 
@@ -90,17 +90,21 @@ The driver marks the camera as powered off by itself if the orientation is writt
 
 ### Clients
 
-qccamavs8930.sys is the only known client, and it sends 3 of the 8 IOCTLs. Among the binaries examined so far, none other contains the interface GUID or the event name, so the client that writes the orientation isn't identified. Its expected sequence is ?:
-1. IOCTL 0x222400 to create the event.
-2. Wait for the event, then IOCTL 0x22241C or 0x222408 to get the camera state.
-3. While the camera is on: IOCTL 0x22240C with the orientation.
+Two clients are known:
+* [qccamavs8930.sys](./qccamavs8930.md#ioctl-0x222410-0x222414-0x222424--esp) sends 0x222410, 0x222414 and 0x222424.
+* [CamOriSvc.dll](../libraries/camorisvc.md), the Nokia camera orientation service, sends 0x222400, 0x222408 and 0x22240C:
+  1. It creates the named event, then sends IOCTL 0x222400 so that the driver opens it.
+  2. It waits for the event, then reads the camera state with IOCTL 0x222408.
+  3. While the camera is on, it sends each accelerometer sample with IOCTL 0x22240C, about every 33 ms ?
+
+No client of 0x222418 and 0x22241C is known.
 
 ---
 
 ### IOCTL 0x222400
 
 This IOCTL is processed by Nokia_cam_esp.sys  
-Client unknown, see [Clients](#clients).
+It's sent by [CamOriSvc.dll](../libraries/camorisvc.md#ioctls).
 
 | Property | Value |
 |----------|-------|
@@ -120,7 +124,7 @@ Client unknown, see [Clients](#clients).
 ### IOCTL 0x222408
 
 This IOCTL is processed by Nokia_cam_esp.sys  
-Client unknown, see [Clients](#clients).
+It's sent by [CamOriSvc.dll](../libraries/camorisvc.md#ioctls).
 
 | Property | Value |
 |----------|-------|
@@ -145,7 +149,7 @@ Outputbuffer:
 ### IOCTL 0x22240C
 
 This IOCTL is processed by Nokia_cam_esp.sys  
-Client unknown, see [Clients](#clients).
+It's sent by [CamOriSvc.dll](../libraries/camorisvc.md#ioctls).
 
 | Property | Value |
 |----------|-------|
@@ -161,14 +165,14 @@ Client unknown, see [Clients](#clients).
 Inputbuffer:  
 | Bytes | Value | Comment |
 |-------|-------|---------|
-| 00-03 | ? | "Data valid": ≠ 0 means that the 3 floats can be used |
-| 04-07 | ? | X (float) |
-| 08-0B | ? | Y (float) |
-| 0C-0F | ? | Z (float) |
+| 00-03 | 01 00 00 00 | "Data valid": ≠ 0 means that the 3 floats can be used. Always 1 from CamOriSvc.dll |
+| 04-07 | | X (float, g) |
+| 08-0B | | Y (float, g) |
+| 0C-0F | | Z (float, g) |
 
 `sub_4011D4`. Stores the record whatever the state of the camera. Returns `STATUS_SUCCESS`, or `STATUS_INVALID_PARAMETER` (0xC000000D) if the input size isn't 16 or there's an output buffer. See also [Reader timeout](#reader-timeout).
 
-The name X, Y, Z is an interpretation ?, from the event name and the way qccamavs8930.sys uses the values, see [IOCTL 0x222424](#ioctl-0x222424).
+X, Y, Z are the values of the accelerometer sample (offsets 0x18, 0x1C, 0x20), copied without change by [CamOriSvc.dll](../libraries/camorisvc.md#onaccelerometersample-sub_10001bc8).
 
 ---
 

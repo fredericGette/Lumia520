@@ -39,6 +39,8 @@ All about Nokia Lumia 520
 
 ## [Physical Memory Mapping](content/memory/README.md)
 
+## [Memory usage (Windows Phone 8.1)](content/memory_usage/README.md)
+
 ## [Bluetooth stack](content/bluetooth/README.md)
 
 ## [Camera stack](content/camera/README.md)

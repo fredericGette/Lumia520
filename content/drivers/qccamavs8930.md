@@ -214,7 +214,7 @@ Outputbuffer of 0x222424:
 | Bytes | Value | Comment |
 |-------|-------|---------|
 | 00-03 | ? | ≠ 0: data valid (plug-in `+0x18C`) |
-| 04-0F | ? | 3 floats X, Y, Z ? stored in the plug-in (`+0x190`, `+0x194`, `+0x198`) |
+| 04-0F | ? | 3 floats X, Y, Z (accelerometer sample in g, written by [CamOriSvc.dll](../libraries/camorisvc.md)) stored in the plug-in (`+0x190`, `+0x194`, `+0x198`) |
 | 10-13 | 64 00 00 00 | Thermal limit in percent, default 100. Passed to the camera core (vtable `+0x454`) |
 
 `NokiaElfsPlugIn::FetchRawParams` (`sub_46FEE8`) turns X and Y into a device orientation value (raw parameters `+0x120`, initially 1): |X| > |Y|: 1 if X < 0, otherwise 3. |Y| > |X|: 2 if Y < 0, otherwise 4. |X| = |Y|: "Unable to determine device orientation". Data not valid: "Orientation data not available".

@@ -2,7 +2,7 @@
 
 The Windows HTTP Services (WinHTTP) client library of Windows Phone 8.1, and the host of the WinHTTP Auto-Proxy service.  
 `winhttp.dll` is a large DLL (2182 functions, only the exports are named in the database). It contains three things: the public WinHTTP API (sessions, connections, requests, WebSocket, URL helpers, proxy configuration), the COM object `WinHttp.WinHttpRequest.5.1`, and the `WinHttpAutoProxySvc` service (WPAD detection and PAC script execution), exported as a svchost `ServiceMain`. The HTTP protocol itself is delegated to `webio.dll` (imported by ordinal only) and WebSockets to `websocket.dll`. Proxy auto-detection uses DHCP option 252 (`dhcpcsvc.DLL`), DNS (`wpad`), the WinHTTP proxy registry settings, and a PAC script engine loaded from the `ProxyDllFile` registry value. A client process talks to the service through a local RPC interface (`{3473DD4D-2E88-4006-9CBA-22570909DD10}` v5.1) when it asks for out-of-process proxy resolution.  
-None of the binaries documented on this site imports it. Its callers are applications and system components that use HTTP, not analysed here.
+Among the documented binaries, [ngp_svc.exe](../applications/ngp_svc.md#http-assistance-data), [ngp_slp.dll](./ngp_slp.md#exchange), [WiFiConnSvc.dll](./wificonnsvc.md) and [PacmanServer.dll](./pacmanserver.md) import it. Its other callers are applications and system components that use HTTP, not analysed here.
 
 Location on the phone: `C:\Windows\System32\winhttp.dll` ? (the usual location of system DLLs; the extracted file has no notes).  
 

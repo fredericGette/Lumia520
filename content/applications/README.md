@@ -12,6 +12,7 @@
 [mwdbgsrv.exe](./mwdbgsrv.md)  
 [mwkdbgctrl.exe](./mwkdbgctrl.md)  
 [ncsdsvc.exe](./ncsdsvc.md)  
+[ngp_svc.exe](./ngp_svc.md)  
 [QcShutdownSvc8930.exe](./qcshutdownsvc8930.md)  
 [RotationTool.exe](./rotationtool.md)  
 [telnetd.exe](./telnetd.md)  

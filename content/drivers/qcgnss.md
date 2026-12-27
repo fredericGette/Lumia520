@@ -2,8 +2,8 @@
 
 Qualcomm GNSS (GPS) driver.  
 It doesn't touch any hardware and doesn't talk to any other driver: it's a **message broker** between two kinds of user-mode clients that open the same device.  
-- The **location clients** (the Windows Phone location framework) send the GNSS IOCTLs (start/stop a fix session, inject assistance data, SUPL configuration, geofences…).  
-- A **GNSS engine service** (Qualcomm user-mode process, name ?) registers itself with `IOCTL 0x220804`, then loops on `IOCTL 0x220808` to fetch the requests of the clients, and answers them with `IOCTL 0x220804`. The engine talks to the GPS of the modem by other means (probably QMI over [qcsmd8930.sys](./qcsmd8930.md)).
+- The **location clients** (the Windows Phone location framework, through [GnssAdapter.dll](../libraries/gnssadapter.md)) send the GNSS IOCTLs (start/stop a fix session, inject assistance data, SUPL configuration, geofences…).  
+- A **GNSS engine service** (user-mode process [ngp_svc.exe](../applications/ngp_svc.md), service `nGpSvc`) registers itself with `IOCTL 0x220804`, then loops on `IOCTL 0x220808` to fetch the requests of the clients, and answers them with `IOCTL 0x220804`. The engine talks to the GPS of the modem with [QMI](../applications/ngp_svc.md#modem-gps) (service 16, through [qccium8930.dll](../libraries/qccium8930.md)).
 
 Each client request is copied into a message (header + the client's input buffer) and put in a queue for the engine. The client's WDF request is parked in a manual queue until the engine posts a response with the same IOCTL code and the same client file object.  
 The driver was built from `ngp_drv` sources ("Next Generation Positioning" ?), PDB `E:\build_e\subtask\9BE4833D_98\output\gnss\fre\qcgnss.pdb`. Version string `2.1 (3058.51000.4130.98)`, build date `Jan 28 2015`. Pool tag `NGPD`.
@@ -21,7 +21,8 @@ GUID of the ETW provider (WPP control GUID):
 It communicates with the following devices:  
 None. The driver doesn't open any other device. Its only peers are the user-mode processes that open `\\.\GnssDriver`.
 
-The IOCTL codes, the buffer sizes and the content of `IOCTL 0x220008` match the GNSS driver interface published later for Windows 10 (`gnssdriver.h`, [GNSS driver IOCTLs](https://learn.microsoft.com/en-us/windows-hardware/drivers/gnss/gnss-driver-ioctls)). The `IOCTL_GNSS_*` names below come from that match: they're inferred from the sizes and behaviour, and they're marked with "?".
+The IOCTL codes, the buffer sizes and the content of `IOCTL 0x220008` match the GNSS driver interface published later for Windows 10 (`gnssdriver.h`, [GNSS driver IOCTLs](https://learn.microsoft.com/en-us/windows-hardware/drivers/gnss/gnss-driver-ioctls)). The `IOCTL_GNSS_*` names below come from that match. They're confirmed by the client side: the names of the methods of [GnssAdapter.dll](../libraries/gnssadapter.md#driver-interface) that send them, and for the codes up to `0x220120` the ETW manifest of the location framework (`LocationServiceProviderResources.dll`).  
+This manifest also names codes that this driver doesn't know: `0x2200C4` `LISTEN_ERROR` (sent by GnssAdapter.dll, but only when the driver supports geofencing), `0x2200C8` `LISTEN_FAILOVER`, `0x2200CC` `LISTEN_CUSTOM`, `0x220110` `EXECUTE_CWTEST`, `0x220114` `EXECUTE_SELFTEST`, `0x220118` `GET_CHIPSETINFO` and `0x22011C` `LISTEN_NMEA`.
 
 ### Internal design
 
@@ -116,24 +117,24 @@ Unknown IOCTL codes fail with `STATUS_INVALID_DEVICE_REQUEST` (0xC0000010).
 Summary:  
 | IOCTL | Name | Handling | InputBuffer size |
 |-------|------|----------|------------------|
-| 0x220004 | IOCTL_GNSS_SEND_PLATFORM_CAPABILITY ? | to engine | 532 |
-| 0x220008 | IOCTL_GNSS_GET_DEVICE_CAPABILITY ? | answered by the driver | 0 |
-| 0x22000C | IOCTL_GNSS_SEND_DRIVERCOMMAND ? | to engine | ≥ 532 |
-| 0x220040 | IOCTL_GNSS_START_FIXSESSION ? | to engine | 588 |
-| 0x220044 | IOCTL_GNSS_MODIFY_FIXSESSION ? | to engine | 588 |
-| 0x220048 | IOCTL_GNSS_STOP_FIXSESSION ? | to engine | 524 |
-| 0x22004C | IOCTL_GNSS_GET_FIXDATA ? | listen | - |
-| 0x220080 | IOCTL_GNSS_INJECT_AGNSS ? | to engine, in fragments | ≥ 536 |
-| 0x2200C0 | IOCTL_GNSS_LISTEN_AGNSS ? | listen | - |
-| 0x220100 | IOCTL_GNSS_LISTEN_NI ? | listen | - |
-| 0x220104 | IOCTL_GNSS_SET_SUPL_HSLP ? | to engine | 1044 |
-| 0x220108 | IOCTL_GNSS_CONFIG_SUPL_CERT ? | to engine | ≥ 792 |
-| 0x22010C | IOCTL_GNSS_RESPOND_NI ? | to engine | 16 |
-| 0x220120 | IOCTL_GNSS_SET_V2UPL_CONFIG ? | to engine | 1044 |
-| 0x220140 | IOCTL_GNSS_CREATE_GEOFENCE ? | to engine, one at a time | 1056 |
-| 0x220144 | IOCTL_GNSS_DELETE_GEOFENCE ? | to engine | 524 |
-| 0x220148 | IOCTL_GNSS_LISTEN_GEOFENCE_ALERT ? | listen, buffered | - |
-| 0x22014C | IOCTL_GNSS_LISTEN_GEOFENCES_TRACKINGSTATUS ? | listen | - |
+| 0x220004 | IOCTL_GNSS_SEND_PLATFORM_CAPABILITY | to engine | 532 |
+| 0x220008 | IOCTL_GNSS_GET_DEVICE_CAPABILITY | answered by the driver | 0 |
+| 0x22000C | IOCTL_GNSS_SEND_DRIVERCOMMAND | to engine | ≥ 532 |
+| 0x220040 | IOCTL_GNSS_START_FIXSESSION | to engine | 588 |
+| 0x220044 | IOCTL_GNSS_MODIFY_FIXSESSION | to engine | 588 |
+| 0x220048 | IOCTL_GNSS_STOP_FIXSESSION | to engine | 524 |
+| 0x22004C | IOCTL_GNSS_GET_FIXDATA | listen | - |
+| 0x220080 | IOCTL_GNSS_INJECT_AGNSS | to engine, in fragments | ≥ 536 |
+| 0x2200C0 | IOCTL_GNSS_LISTEN_AGNSS | listen | - |
+| 0x220100 | IOCTL_GNSS_LISTEN_NI | listen | - |
+| 0x220104 | IOCTL_GNSS_SET_SUPL_HSLP | to engine | 1044 |
+| 0x220108 | IOCTL_GNSS_CONFIG_SUPL_CERT | to engine | ≥ 792 |
+| 0x22010C | IOCTL_GNSS_RESPOND_NI | to engine | 16 |
+| 0x220120 | IOCTL_GNSS_SET_V2UPL_CONFIG | to engine | 1044 |
+| 0x220140 | IOCTL_GNSS_CREATE_GEOFENCE | to engine, one at a time | 1056 |
+| 0x220144 | IOCTL_GNSS_DELETE_GEOFENCE | to engine | 524 |
+| 0x220148 | IOCTL_GNSS_LISTEN_GEOFENCE_ALERT | listen, buffered | - |
+| 0x22014C | IOCTL_GNSS_LISTEN_GEOFENCES_TRACKINGSTATUS | listen | - |
 | 0x220510 | ? | listen | - |
 | 0x220514 | ? | no-op | - |
 | 0x220804 | (engine) post a message | answered by the driver | ≥ 12 |
@@ -142,7 +143,7 @@ Summary:
 
 ---
 
-### IOCTL 0x220004 — IOCTL_GNSS_SEND_PLATFORM_CAPABILITY ?
+### IOCTL 0x220004 — IOCTL_GNSS_SEND_PLATFORM_CAPABILITY
 
 This IOCTL is processed by Qcgnss.sys
 
@@ -155,19 +156,22 @@ This IOCTL is processed by Qcgnss.sys
 
 | Name | InputBuffer size | OutputBuffer Size |
 |------|------------------|-------------------|
-| IOCTL_GNSS_SEND_PLATFORM_CAPABILITY ? | 532 | defined by the engine |
+| IOCTL_GNSS_SEND_PLATFORM_CAPABILITY | 532 | defined by the engine |
 
 Inputbuffer:  
 | Bytes | Value | Comment |
 |-------|-------|---------|
 | 00-03 | 14 02 00 00 | Size, must be 532 |
-| 04-213 | ? | Forwarded to the engine |
+| 04-07 | 02 00 00 00 | Version |
+| 08-0B | 01 00 00 00 | SupportAgnssInjection ? |
+| 0C-0F | 0F 00 00 00 | AgnssFormatSupported ? (XTRA1, XTRA2, LTO, XTRA3) |
+| 10-213 | 00 … | Unused ? |
 
-Fixed size IOCTL, forwarded to the engine.
+Values sent by [GnssAdapter.dll](../libraries/gnssadapter.md#platform-capability). Fixed size IOCTL, forwarded to the engine.
 
 ---
 
-### IOCTL 0x220008 — IOCTL_GNSS_GET_DEVICE_CAPABILITY ?
+### IOCTL 0x220008 — IOCTL_GNSS_GET_DEVICE_CAPABILITY
 
 This IOCTL is processed by Qcgnss.sys
 
@@ -180,24 +184,24 @@ This IOCTL is processed by Qcgnss.sys
 
 | Name | InputBuffer size | OutputBuffer Size |
 |------|------------------|-------------------|
-| IOCTL_GNSS_GET_DEVICE_CAPABILITY ? | 0 | 604 |
+| IOCTL_GNSS_GET_DEVICE_CAPABILITY | 0 | 604 |
 
 Answered by the driver itself (`sub_40306C`), the engine isn't involved. The whole output buffer is filled with `FF`, then the first 24 DWORDs are written. The names in the comments are the fields of `GNSS_DEVICE_CAPABILITY` in `gnssdriver.h`.  
 Outputbuffer:  
 | Bytes | Value | Comment |
 |-------|-------|---------|
 | 00-03 | 5C 02 00 00 | Size = 604 |
-| 04-07 | 02 00 00 00 | Version ? |
-| 08-0B | 00 00 00 00 | SupportMultipleFixSessions ? |
+| 04-07 | 02 00 00 00 | Version |
+| 08-0B | 00 00 00 00 | SupportMultipleFixSessions |
 | 0C-0F | 00 00 00 00 | SupportMultipleAppSessions ? |
-| 10-13 | 01 00 00 00 | RequireAGnssInjection ? |
+| 10-13 | 01 00 00 00 | RequireAGnssInjection |
 | 14-17 | 03 00 00 00 | AgnssFormatSupported ? (XTRA1 \| XTRA2 ?) |
 | 18-1B | 02 00 00 00 | AgnssFormatPreferred ? (XTRA2 ?) |
-| 1C-1F | 00 00 00 00 | SupportDistanceTracking ? |
-| 20-23 | 00 00 00 00 | SupportContinuousTracking ? |
+| 1C-1F | 00 00 00 00 | SupportDistanceTracking |
+| 20-23 | 00 00 00 00 | SupportContinuousTracking |
 | 24-27 | 01 00 00 00 | ? |
 | 28-37 | 00 … | ? |
-| 38-3B | 00 00 00 00 | GeofencingSupport ? |
+| 38-3B | 00 00 00 00 | GeofencingSupport |
 | 3C-43 | 00 … | ? |
 | 44-47 | 01 00 00 00 | SupportCpLocation ? |
 | 48-4B | 01 00 00 00 | SupportUplV2 ? |
@@ -208,11 +212,11 @@ Outputbuffer:
 | 5C-5F | 00 00 00 00 | MaxGeofencesSupported ? |
 | 60-25B | FF … | Unused |
 
-The geofence IOCTLs exist (`0x220140`–`0x22014C`) even though GeofencingSupport is 0 here (if the name is right).
+The geofence IOCTLs exist (`0x220140`–`0x22014C`) even though GeofencingSupport is 0 here. [GnssAdapter.dll](../libraries/gnssadapter.md#startup) reads these fields: on this phone it never uses the geofence IOCTLs, and only starts single shot sessions.
 
 ---
 
-### IOCTL 0x22000C — IOCTL_GNSS_SEND_DRIVERCOMMAND ?
+### IOCTL 0x22000C — IOCTL_GNSS_SEND_DRIVERCOMMAND
 
 This IOCTL is processed by Qcgnss.sys
 
@@ -225,25 +229,25 @@ This IOCTL is processed by Qcgnss.sys
 
 | Name | InputBuffer size | OutputBuffer Size |
 |------|------------------|-------------------|
-| IOCTL_GNSS_SEND_DRIVERCOMMAND ? | ≥ 532 | defined by the engine |
+| IOCTL_GNSS_SEND_DRIVERCOMMAND | ≥ 532 | defined by the engine |
 
 Inputbuffer:  
 | Bytes | Value | Comment |
 |-------|-------|---------|
 | 00-03 | ? | Size of the data to forward |
-| 04-07 | ? | Version ? |
-| 08-0B | e.g. 10 00 00 00 | CommandType ? |
-| 0C-0F | ? | ? |
-| 10-13 | ? | CommandDataSize ? |
-| 14-213 | ? | Unused ? |
-| 214-… | ? | CommandData ? |
+| 04-07 | 02 00 00 00 | Version |
+| 08-0B | e.g. 10 00 00 00 | CommandType, see the [list of the commands](../libraries/gnssadapter.md#driver-command) |
+| 0C-0F | 00 00 00 00 | ? |
+| 10-13 | ? | CommandDataSize: 0, 4 or 8 |
+| 14-213 | ? | Unused |
+| 214-… | ? | CommandData |
 
 Handler `sub_402814`. The InputBufferLength must be ≥ `Size`, ≥ 532, and ≥ the DWORD at +0x10 + 532, otherwise `STATUS_BUFFER_OVERFLOW`. `Size` bytes are forwarded to the engine.  
-When `CommandType` is 16 (`GNSS_ResetGeofencesTracking` ?), the request is also stored in the device context: when the engine completes it, the buffered geofence alerts are deleted.
+When `CommandType` is 16 (`GNSS_ResetGeofencesTracking`, sent by the method `ResetTracking` of [GnssAdapter.dll](../libraries/gnssadapter.md)), the request is also stored in the device context: when the engine completes it, the buffered geofence alerts are deleted.
 
 ---
 
-### IOCTL 0x220040 — IOCTL_GNSS_START_FIXSESSION ?
+### IOCTL 0x220040 — IOCTL_GNSS_START_FIXSESSION
 
 This IOCTL is processed by Qcgnss.sys
 
@@ -256,19 +260,28 @@ This IOCTL is processed by Qcgnss.sys
 
 | Name | InputBuffer size | OutputBuffer Size |
 |------|------------------|-------------------|
-| IOCTL_GNSS_START_FIXSESSION ? | 588 | defined by the engine |
+| IOCTL_GNSS_START_FIXSESSION | 588 | defined by the engine |
 
 Inputbuffer:  
 | Bytes | Value | Comment |
 |-------|-------|---------|
 | 00-03 | 4C 02 00 00 | Size, must be 588 |
-| 04-24B | ? | Forwarded to the engine |
+| 04-07 | 00 00 00 00 | Version ? (0 in the requests of GnssAdapter.dll) |
+| 08-0B | ? | Session id |
+| 0C-0F | 01 00 00 00 | Session type: 1 single shot, 2 distance, 3 periodic |
+| 10-33 | 00 … | ? |
+| 34-37 | 01 00 00 00 | ? |
+| 38-3B | 00 00 00 00 | ? |
+| 3C-3F | e.g. 03 00 00 00 | Parts of the fix asked: 1 basic, 2 accuracy, 4 satellites |
+| 40-47 | 00 … | ? |
+| 48-4B | ? | Response time (s), threshold (m) or interval (s), depending on the type |
+| 4C-24B | 00 … | Unused ? |
 
-Fixed size IOCTL, forwarded to the engine.
+Content from [GnssAdapter.dll](../libraries/gnssadapter.md#gnss_fixsession_param). Fixed size IOCTL, forwarded to the engine.
 
 ---
 
-### IOCTL 0x220044 — IOCTL_GNSS_MODIFY_FIXSESSION ?
+### IOCTL 0x220044 — IOCTL_GNSS_MODIFY_FIXSESSION
 
 This IOCTL is processed by Qcgnss.sys
 
@@ -281,19 +294,28 @@ This IOCTL is processed by Qcgnss.sys
 
 | Name | InputBuffer size | OutputBuffer Size |
 |------|------------------|-------------------|
-| IOCTL_GNSS_MODIFY_FIXSESSION ? | 588 | defined by the engine |
+| IOCTL_GNSS_MODIFY_FIXSESSION | 588 | defined by the engine |
 
 Inputbuffer:  
 | Bytes | Value | Comment |
 |-------|-------|---------|
 | 00-03 | 4C 02 00 00 | Size, must be 588 |
-| 04-24B | ? | Forwarded to the engine |
+| 04-07 | 00 00 00 00 | Version ? (0 in the requests of GnssAdapter.dll) |
+| 08-0B | ? | Session id |
+| 0C-0F | 01 00 00 00 | Session type: 1 single shot, 2 distance, 3 periodic |
+| 10-33 | 00 … | ? |
+| 34-37 | 01 00 00 00 | ? |
+| 38-3B | 00 00 00 00 | ? |
+| 3C-3F | e.g. 03 00 00 00 | Parts of the fix asked: 1 basic, 2 accuracy, 4 satellites |
+| 40-47 | 00 … | ? |
+| 48-4B | ? | Response time (s), threshold (m) or interval (s), depending on the type |
+| 4C-24B | 00 … | Unused ? |
 
-Fixed size IOCTL, forwarded to the engine.
+Content from [GnssAdapter.dll](../libraries/gnssadapter.md#gnss_fixsession_param). Fixed size IOCTL, forwarded to the engine. [ngp_core.dll](../libraries/ngp_core.md#client-requests) returns success without changing the session.
 
 ---
 
-### IOCTL 0x220048 — IOCTL_GNSS_STOP_FIXSESSION ?
+### IOCTL 0x220048 — IOCTL_GNSS_STOP_FIXSESSION
 
 This IOCTL is processed by Qcgnss.sys
 
@@ -306,19 +328,21 @@ This IOCTL is processed by Qcgnss.sys
 
 | Name | InputBuffer size | OutputBuffer Size |
 |------|------------------|-------------------|
-| IOCTL_GNSS_STOP_FIXSESSION ? | 524 | defined by the engine |
+| IOCTL_GNSS_STOP_FIXSESSION | 524 | defined by the engine |
 
 Inputbuffer:  
 | Bytes | Value | Comment |
 |-------|-------|---------|
 | 00-03 | 0C 02 00 00 | Size, must be 524 |
-| 04-20B | ? | Forwarded to the engine |
+| 04-07 | 02 00 00 00 | Version |
+| 08-0B | ? | Session id |
+| 0C-20B | ? | Unused |
 
 Fixed size IOCTL, forwarded to the engine.
 
 ---
 
-### IOCTL 0x22004C — IOCTL_GNSS_GET_FIXDATA ?
+### IOCTL 0x22004C — IOCTL_GNSS_GET_FIXDATA
 
 This IOCTL is processed by Qcgnss.sys
 
@@ -331,13 +355,13 @@ This IOCTL is processed by Qcgnss.sys
 
 | Name | InputBuffer size | OutputBuffer Size |
 |------|------------------|-------------------|
-| IOCTL_GNSS_GET_FIXDATA ? | ignored | defined by the engine |
+| IOCTL_GNSS_GET_FIXDATA | ignored | defined by the engine |
 
-Listen IOCTL: parked until the engine posts the position fix.
+Listen IOCTL: parked until the engine posts the position fix. [GnssAdapter.dll](../libraries/gnssadapter.md#gnss_fixdata) sends the session id (4 bytes) as input, and describes the output.
 
 ---
 
-### IOCTL 0x220080 — IOCTL_GNSS_INJECT_AGNSS ?
+### IOCTL 0x220080 — IOCTL_GNSS_INJECT_AGNSS
 
 This IOCTL is processed by Qcgnss.sys
 
@@ -350,22 +374,25 @@ This IOCTL is processed by Qcgnss.sys
 
 | Name | InputBuffer size | OutputBuffer Size |
 |------|------------------|-------------------|
-| IOCTL_GNSS_INJECT_AGNSS ? | ≥ 536 | defined by the engine |
+| IOCTL_GNSS_INJECT_AGNSS | ≥ 536 | defined by the engine |
 
 Inputbuffer:  
 | Bytes | Value | Comment |
 |-------|-------|---------|
 | 00-03 | ? | Size of the data to forward |
-| 04-0F | ? | ? |
-| 10-13 | ? | Size of the assistance data ? |
-| 14-… | ? | Assistance data (e.g. XTRA file) ? |
+| 04-07 | 02 00 00 00 | Version |
+| 08-0B | ? | Type: 1 time, 2 position, 3 blob (XTRA file) |
+| 0C-0F | ? | NTSTATUS |
+| 10-13 | ? | Size of the assistance data |
+| 14-217 | ? | Unused |
+| 218-… | ? | Assistance data, see [GnssAdapter.dll](../libraries/gnssadapter.md#gnss_agnss_inject) |
 
 Handler `sub_402B0C`. The InputBufferLength must be ≥ 536 and ≥ the DWORD at +0x10 + 536, otherwise `STATUS_BUFFER_OVERFLOW`.  
 The `Size` bytes are split into `Size / 10240 + 1` messages `0x4013` of at most 10240 bytes of payload (allocated with 10264 bytes). In each message, +0x14 is the size of the fragment and +0x16 the number of fragments still to come (0 for the last one). The client request is parked only with the last fragment, and is completed by the response of the engine.
 
 ---
 
-### IOCTL 0x2200C0 — IOCTL_GNSS_LISTEN_AGNSS ?
+### IOCTL 0x2200C0 — IOCTL_GNSS_LISTEN_AGNSS
 
 This IOCTL is processed by Qcgnss.sys
 
@@ -378,13 +405,13 @@ This IOCTL is processed by Qcgnss.sys
 
 | Name | InputBuffer size | OutputBuffer Size |
 |------|------------------|-------------------|
-| IOCTL_GNSS_LISTEN_AGNSS ? | ignored | defined by the engine |
+| IOCTL_GNSS_LISTEN_AGNSS | ignored | defined by the engine |
 
-Listen IOCTL: parked until the engine asks for assistance data.
+Listen IOCTL: parked until the engine asks for assistance data. [GnssAdapter.dll](../libraries/gnssadapter.md#assistance-data-a-gnss) keeps up to three requests pending.
 
 ---
 
-### IOCTL 0x220100 — IOCTL_GNSS_LISTEN_NI ?
+### IOCTL 0x220100 — IOCTL_GNSS_LISTEN_NI
 
 This IOCTL is processed by Qcgnss.sys
 
@@ -397,13 +424,13 @@ This IOCTL is processed by Qcgnss.sys
 
 | Name | InputBuffer size | OutputBuffer Size |
 |------|------------------|-------------------|
-| IOCTL_GNSS_LISTEN_NI ? | ignored | defined by the engine |
+| IOCTL_GNSS_LISTEN_NI | ignored | defined by the engine |
 
-Listen IOCTL: parked until the engine posts a network-initiated (SUPL/control plane) location request ?
+Listen IOCTL: parked until the engine posts a network-initiated (SUPL, control plane or V2UPL) location request, see [GnssAdapter.dll](../libraries/gnssadapter.md#gnss_ni_request_param).
 
 ---
 
-### IOCTL 0x220104 — IOCTL_GNSS_SET_SUPL_HSLP ?
+### IOCTL 0x220104 — IOCTL_GNSS_SET_SUPL_HSLP
 
 This IOCTL is processed by Qcgnss.sys
 
@@ -416,19 +443,22 @@ This IOCTL is processed by Qcgnss.sys
 
 | Name | InputBuffer size | OutputBuffer Size |
 |------|------------------|-------------------|
-| IOCTL_GNSS_SET_SUPL_HSLP ? | 1044 | defined by the engine |
+| IOCTL_GNSS_SET_SUPL_HSLP | 1044 | defined by the engine |
 
 Inputbuffer:  
 | Bytes | Value | Comment |
 |-------|-------|---------|
 | 00-03 | 14 04 00 00 | Size, must be 1044 |
-| 04-413 | ? | Forwarded to the engine (SUPL server address ?) |
+| 04-07 | 02 00 00 00 | Version |
+| 08-10B | ? | SUPL server address (HSLP), UTF-8 |
+| 10C-20F | ? | HSLP made from the IMSI |
+| 210-213 | e.g. 23 00 00 00 | Timeout of the network-initiated requests, in seconds |
 
 Fixed size IOCTL, forwarded to the engine.
 
 ---
 
-### IOCTL 0x220108 — IOCTL_GNSS_CONFIG_SUPL_CERT ?
+### IOCTL 0x220108 — IOCTL_GNSS_CONFIG_SUPL_CERT
 
 This IOCTL is processed by Qcgnss.sys
 
@@ -441,19 +471,24 @@ This IOCTL is processed by Qcgnss.sys
 
 | Name | InputBuffer size | OutputBuffer Size |
 |------|------------------|-------------------|
-| IOCTL_GNSS_CONFIG_SUPL_CERT ? | ≥ 792 | defined by the engine |
+| IOCTL_GNSS_CONFIG_SUPL_CERT | ≥ 792 | defined by the engine |
 
 Inputbuffer:  
 | Bytes | Value | Comment |
 |-------|-------|---------|
 | 00-03 | ? | Size of the data to forward |
-| 04-… | ? | Forwarded to the engine (certificate name and data ?) |
+| 04-07 | 02 00 00 00 | Version |
+| 08-0B | ? | Action: 1 inject, 2 delete, 3 purge |
+| 0C-10F | ? | Name |
+| 110-113 | ? | Size of the certificate |
+| 114-313 | ? | Unused |
+| 314-… | ? | Certificate |
 
 Handler `sub_4024DC`. The InputBufferLength must be ≥ `Size` and ≥ 792, otherwise `STATUS_BUFFER_OVERFLOW`. Unlike the other variable size IOCTLs, the whole input buffer (InputBufferLength bytes, not `Size`) is forwarded to the engine.
 
 ---
 
-### IOCTL 0x22010C — IOCTL_GNSS_RESPOND_NI ?
+### IOCTL 0x22010C — IOCTL_GNSS_RESPOND_NI
 
 This IOCTL is processed by Qcgnss.sys
 
@@ -466,21 +501,21 @@ This IOCTL is processed by Qcgnss.sys
 
 | Name | InputBuffer size | OutputBuffer Size |
 |------|------------------|-------------------|
-| IOCTL_GNSS_RESPOND_NI ? | 16 | defined by the engine |
+| IOCTL_GNSS_RESPOND_NI | 16 | defined by the engine |
 
 Inputbuffer:  
 | Bytes | Value | Comment |
 |-------|-------|---------|
 | 00-03 | 10 00 00 00 | Size, must be 16 |
-| 04-07 | ? | Version ? |
-| 08-0B | ? | Request id ? |
-| 0C-0F | ? | User response ? |
+| 04-07 | 02 00 00 00 | Version |
+| 08-0B | ? | Request id |
+| 0C-0F | ? | User response: 1 accept, 2 deny, 3 timeout |
 
 Fixed size IOCTL, forwarded to the engine.
 
 ---
 
-### IOCTL 0x220120 — IOCTL_GNSS_SET_V2UPL_CONFIG ?
+### IOCTL 0x220120 — IOCTL_GNSS_SET_V2UPL_CONFIG
 
 This IOCTL is processed by Qcgnss.sys
 
@@ -493,19 +528,23 @@ This IOCTL is processed by Qcgnss.sys
 
 | Name | InputBuffer size | OutputBuffer Size |
 |------|------------------|-------------------|
-| IOCTL_GNSS_SET_V2UPL_CONFIG ? | 1044 | defined by the engine |
+| IOCTL_GNSS_SET_V2UPL_CONFIG | 1044 | defined by the engine |
 
 Inputbuffer:  
 | Bytes | Value | Comment |
 |-------|-------|---------|
 | 00-03 | 14 04 00 00 | Size, must be 1044 |
-| 04-413 | ? | Forwarded to the engine |
+| 04-07 | 02 00 00 00 | Version |
+| 08-10B | ? | MPC address |
+| 10C-20F | ? | PDE address |
+| 210 | 03 | Application type |
+| 211-413 | 00 … | Unused ? |
 
 Fixed size IOCTL, forwarded to the engine.
 
 ---
 
-### IOCTL 0x220140 — IOCTL_GNSS_CREATE_GEOFENCE ?
+### IOCTL 0x220140 — IOCTL_GNSS_CREATE_GEOFENCE
 
 This IOCTL is processed by Qcgnss.sys
 
@@ -518,22 +557,31 @@ This IOCTL is processed by Qcgnss.sys
 
 | Name | InputBuffer size | OutputBuffer Size |
 |------|------------------|-------------------|
-| IOCTL_GNSS_CREATE_GEOFENCE ? | 1056 | defined by the engine |
+| IOCTL_GNSS_CREATE_GEOFENCE | 1056 | defined by the engine |
 
 Inputbuffer:  
 | Bytes | Value | Comment |
 |-------|-------|---------|
 | 00-03 | 20 04 00 00 | Size, must be 1056 |
-| 04-41F | ? | Forwarded to the engine |
+| 04-07 | 02 00 00 00 | Version |
+| 08-0B | 03 00 00 00 | Alerts asked: 1 enter, 2 exit |
+| 0C-0F | ? | Initial state: 0 unknown, 1 inside, 2 outside |
+| 10-17 | 00 … | ? |
+| 18-1B | 01 00 00 00 | Shape: 1 circle |
+| 1C-1F | 00 00 00 00 | ? |
+| 20-27 | ? | Latitude (double) |
+| 28-2F | ? | Longitude (double) |
+| 30-37 | ? | Radius (double) |
+| 38-41F | 00 … | Unused ? |
 
-Fixed size IOCTL, forwarded to the engine, with a difference: the request isn't parked in the manual queue but stored in the device context (+0x48), so only one can be pending at a time. A second request fails with `STATUS_DEVICE_BUSY` (0x80000011). The response of the engine completes the stored request whatever the client file object of the response.
+The output expected by [GnssAdapter.dll](../libraries/gnssadapter.md#geofence-structures) has 528 bytes: NTSTATUS at +0x08, geofence id at +0x0C. Fixed size IOCTL, forwarded to the engine, with a difference: the request isn't parked in the manual queue but stored in the device context (+0x48), so only one can be pending at a time. A second request fails with `STATUS_DEVICE_BUSY` (0x80000011). The response of the engine completes the stored request whatever the client file object of the response.
 
 > [!NOTE]
 > The stored request isn't in a queue, so it can't be cancelled, and it isn't released when the client or the engine closes its handle: if the engine never answers, the request stays pending and `IOCTL 0x220140` fails with `STATUS_DEVICE_BUSY` for every client.
 
 ---
 
-### IOCTL 0x220144 — IOCTL_GNSS_DELETE_GEOFENCE ?
+### IOCTL 0x220144 — IOCTL_GNSS_DELETE_GEOFENCE
 
 This IOCTL is processed by Qcgnss.sys
 
@@ -546,21 +594,21 @@ This IOCTL is processed by Qcgnss.sys
 
 | Name | InputBuffer size | OutputBuffer Size |
 |------|------------------|-------------------|
-| IOCTL_GNSS_DELETE_GEOFENCE ? | 524 | defined by the engine |
+| IOCTL_GNSS_DELETE_GEOFENCE | 524 | defined by the engine |
 
 Inputbuffer:  
 | Bytes | Value | Comment |
 |-------|-------|---------|
 | 00-03 | 0C 02 00 00 | Size, must be 524 |
-| 04-07 | ? | Version ? |
-| 08-0B | ? | Geofence id ? |
+| 04-07 | 02 00 00 00 | Version |
+| 08-0B | ? | Geofence id |
 | 0C-20B | ? | Unused ? |
 
 Fixed size IOCTL, forwarded to the engine.
 
 ---
 
-### IOCTL 0x220148 — IOCTL_GNSS_LISTEN_GEOFENCE_ALERT ?
+### IOCTL 0x220148 — IOCTL_GNSS_LISTEN_GEOFENCE_ALERT
 
 This IOCTL is processed by Qcgnss.sys
 
@@ -573,14 +621,14 @@ This IOCTL is processed by Qcgnss.sys
 
 | Name | InputBuffer size | OutputBuffer Size |
 |------|------------------|-------------------|
-| IOCTL_GNSS_LISTEN_GEOFENCE_ALERT ? | ignored | defined by the engine |
+| IOCTL_GNSS_LISTEN_GEOFENCE_ALERT | ignored | defined by the engine |
 
 Handler `sub_402E64`. Listen IOCTL, except that the alerts posted by the engine (message `0x4015` with file object 0) while no client is listening are kept in a list. If the list isn't empty, the request is completed immediately with the oldest alert (status +0x14, output data +0x1C of the buffered message). Otherwise it's parked.  
 The list is deleted when the engine completes an `IOCTL 0x22000C` with `CommandType` 16.
 
 ---
 
-### IOCTL 0x22014C — IOCTL_GNSS_LISTEN_GEOFENCES_TRACKINGSTATUS ?
+### IOCTL 0x22014C — IOCTL_GNSS_LISTEN_GEOFENCES_TRACKINGSTATUS
 
 This IOCTL is processed by Qcgnss.sys
 
@@ -593,7 +641,7 @@ This IOCTL is processed by Qcgnss.sys
 
 | Name | InputBuffer size | OutputBuffer Size |
 |------|------------------|-------------------|
-| IOCTL_GNSS_LISTEN_GEOFENCES_TRACKINGSTATUS ? | ignored | defined by the engine |
+| IOCTL_GNSS_LISTEN_GEOFENCES_TRACKINGSTATUS | ignored | defined by the engine |
 
 Listen IOCTL.
 
@@ -652,6 +700,8 @@ This IOCTL is processed by Qcgnss.sys
 |------|------------------|-------------------|
 | ? | ≥ 12 | 0 |
 
+This IOCTL is sent by [ngp_svc.exe](../applications/ngp_svc.md#driver-adapter)  
+
 Inputbuffer: a message `0x4014`, `0x4015` or `0x4000`, see [Messages exchanged with the engine](#messages-exchanged-with-the-engine).
 
 Handler `sub_4031BC`. The WORD at +0x02 must be equal to InputBufferLength, otherwise `STATUS_BUFFER_OVERFLOW`. The file object of the caller becomes the engine's file object (+0x44), and the first call sets the "engine registered" flag (+0x40). Then the message is processed by `sub_40358C`, and the IOCTL completes with the result (`STATUS_SUCCESS` in most cases, even when the message was dropped).  
@@ -674,6 +724,8 @@ This IOCTL is processed by Qcgnss.sys
 |------|------------------|-------------------|
 | ? | ignored | ≥ size of the next message (up to 10264 for `IOCTL 0x220080`) |
 
+This IOCTL is sent by [ngp_svc.exe](../applications/ngp_svc.md#driver-adapter), with an output buffer of 65535 bytes. The messages are processed by [ngp_core.dll](../libraries/ngp_core.md#client-requests)  
+
 Outputbuffer: a message `0x4008`, `0x4010`, `0x4011` or `0x4013`, see [Messages exchanged with the engine](#messages-exchanged-with-the-engine).
 
 Handler `sub_40332C`. The request is parked in the manual queue and the worker thread is woken up. The thread completes it with the oldest message waiting for the engine (`BytesReturned` = size of the message). The messages queued before the engine started are kept and delivered later.
@@ -695,7 +747,7 @@ This IOCTL is processed by Qcgnss.sys
 |------|------------------|-------------------|
 | ? | ignored | 448 |
 
-Handler `sub_4033C0`. When an engine is registered, the request is forwarded to the engine as a message `0x4013` without payload, and the engine's response completes it. Otherwise the driver answers by itself.  
+Handler `sub_4033C0`. When an engine is registered, the request is forwarded to the engine as a message `0x4013` without payload, and the [engine's response](../libraries/ngp_core.md#versions) completes it. Otherwise the driver answers by itself.  
 Outputbuffer (answer of the driver):  
 | Bytes | Value | Comment |
 |-------|-------|---------|

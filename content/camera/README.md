@@ -23,6 +23,7 @@ flowchart TB
         VIDENC["qcvidencmfth2648930.dll<br/>qcvidencmftmpeg48930.dll<br/>qcvidencmfth2638930.dll"]
         VIDUM["qcvidum8930.dll<br/>D3D11 video UMD"]
         VSINKRT["VideoSink_RT.dll<br/>WP8 preview sink (ALPC)"]
+        CAMORI["CamOriSvc.dll<br/>camera orientation service<br/>(accelerometer)"]
     end
 
     subgraph KM["Kernel mode"]
@@ -74,6 +75,7 @@ flowchart TB
     PHOTOS -->|"OEM custom KS properties"| KS
     MFTPREV -->|"faces, motion<br/>(camera control interface)"| KS
     JPEGMFT -->|"CreateFile, DeviceIoControl"| GEMINI
+    CAMORI -->|"IOCTLs 0x222400 / 0x222408 / 0x22240C"| ESP
     VIDUM -->|"via qcdx9um8930.dll and the D3D runtime<br/>command buffers, escapes"| DXG
 
     %% kernel mode
@@ -117,7 +119,7 @@ Notes:
 - [qccamavs8930.sys](../drivers/qccamavs8930.md) contains most of the camera stack (ISP service, 3A algorithms, tuning, multipass snapshot). The other kernel drivers are thin hardware drivers reached through device interfaces; only [qccamgemini8930.sys](../drivers/qccamgemini8930.md) has a symbolic link and is opened from user mode.
 - The camera driver is a child of the display adapter ([qcdxkm8930.sys](../drivers/qcdxkm8930.md#child-devices)), so the display and the camera share the same buffers through the [allocation sharing interface](../drivers/qcdxkm8930.md#allocation-sharing-interface).
 - The process that loads [nokia_mft_preview.dll](../libraries/nokia_mft_preview.md), [nokia_mft_still.dll](../libraries/nokia_mft_still.md), [QCJpegEncoderMFT.dll](../libraries/qcjpegencodermft.md) and the video encoder MFTs isn't known: the links to the capture engine are guesses (`?`). [MFCaptureEngine.dll](../libraries/mfcaptureengine.md#photo-encoder) does use the Qualcomm phone JPEG encoder for NV12 photos.
-- The client of the `0x222400`…`0x22241C` IOCTLs of [nokia_cam_esp.sys](../drivers/nokia_cam_esp.md#clients) (named event on camera state, device orientation) isn't known.
+- The device orientation comes from the Nokia service [CamOriSvc.dll](../libraries/camorisvc.md): while the camera is on, it sends the accelerometer samples to [nokia_cam_esp.sys](../drivers/nokia_cam_esp.md#clients), where the camera driver reads them.
 - The Windows Phone 8 camera API (`Windows.Phone.Media.Capture`) isn't analysed; [VideoSink_RT.dll](../libraries/videosink_rt.md) is its preview sink according to its class name.
 - The rear sensor runs its own 8051 firmware (mask ROM + a RAM patch uploaded from the `.dcc` file at each power on): see [Rear camera sensor firmware](../sensor_firmware/README.md).
 - The camera button is handled by [msgpiowinphone.sys](../drivers/msgpiowinphone.md) → [kbdclasswp.sys](../drivers/kbdclasswp.md) → [MobileUI.exe](../applications/mobileui.md) / [ShellChrome.dll](../libraries/shellchrome.md) (`InvokeCamera`).
