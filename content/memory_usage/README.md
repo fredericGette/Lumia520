@@ -11,7 +11,7 @@ The consumers under 7 MB are grouped. `?` = not confirmed. The usage of Windows 
 | Consumer | MB | % | Type | Comment |
 |----------|---:|--:|------|---------|
 | Available memory | 155.5 | 30.4 | Windows | Almost only standby cache: content of files kept in RAM, and released when an application needs memory. Less than 1 MB is really empty |
-| Modem (AMSS) | 74.0 | 14.5 | Reserved | Software (68 MB) and firmware (6 MB) images, 0x89000000–0x8DA00000 |
+| Modem (AMSS) | 74.0 | 14.5 | Reserved | [Software](../amss/software/README.md) (68 MB) and [firmware](../amss/firmware/README.md) (6 MB) images, 0x89000000–0x8DA00000 |
 | Code of the applications and libraries | 65.3 | 12.8 | Windows | 575 EXE and DLL files, each one under 3 MB. The largest: `coreclr.dll` (2.3 MB), `qca3xxcompiler8930.dll` (1.9 MB), `mscorlib.ni.dll` (1.9 MB). 55 % is in files used by only one process |
 | Private memory of the other processes | 37.9 | 7.4 | Windows | About 50 processes, each one under 3 MB. The largest: `HeadlessHost.exe` (2.9 MB). The 20 `svchost.exe` use 24 MB |
 | Nonpaged pool | 26.7 | 5.2 | Windows | Data of the kernel and of the drivers which must stay in RAM |

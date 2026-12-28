@@ -19,7 +19,7 @@ A-Family chip.
 2x 1GHz Krait 200 (armv7, Cortex A15 compatible, neon 128bits, FPU VFPv4-D32)  
 L2 cache 1MB  
 L1 data cache 16KB / core  
-1x Hexagon QDSP6v4 500MHz (the second one is dedicated to the modem subsystem)  
+3x Hexagon QDSP6v4: one for the audio ([ADSP](../adsp_firmware/README.md), 500MHz) and two dedicated to the modem subsystem ([AMSS software](../amss/software/README.md#processors) and [AMSS firmware](../amss/firmware/README.md))  
 GPU Qualcomm Adreno 305  
 PM8038 		Power Management  
 WTR1605		UMTS/GSM/GPS  

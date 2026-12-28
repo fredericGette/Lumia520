@@ -35,6 +35,10 @@ All about Nokia Lumia 520
 
 ## [ADSP (LPASS) firmware](content/adsp_firmware/README.md)
 
+## [AMSS software](content/amss/software/README.md)
+
+## [AMSS firmware](content/amss/firmware/README.md)
+
 ## [UEFI modules](content/uefi_modules/README.md)
 
 ## [Physical Memory Mapping](content/memory/README.md)
