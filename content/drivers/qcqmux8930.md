@@ -137,6 +137,157 @@ Responses handled: 0x0021 (version table), 0x0022 (client id, wakes up [IOCTL 0x
 - Service 0 (QMI_CTL): the SDU is sent as a raw QMI_CTL message (cmd 12, the driver sets the transaction id). Completes with `Information` = 0.  
 Returns `STATUS_INVALID_DEVICE_REQUEST` (0xC0000010) when the handle has no client context.
 
+### Services of the modem
+
+Services of the version table on a Lumia 520, read with [IOCTL 0x12418](#ioctl-0x12418--ioctl-0x1241c) on the port 0, for the service types 1 to 99 (the size of the table isn't checked by the driver: don't use a higher value). The names come from the public QMI definitions:  
+
+| Service | Version | Name |
+|---------|---------|------|
+| 0x01 | 1.16 | WDS, data calls |
+| 0x02 | 1.13 | DMS, device management. See the [operating mode](#example-operating-mode-of-the-modem) and the [device information](#example-device-information) |
+| 0x03 | 1.25 | NAS, network access. See the [network state](#example-network-state) and the [network scan](#example-network-scan) |
+| 0x04 | 1.3 | QOS, quality of service |
+| 0x05 | 1.8 | WMS, SMS |
+| 0x06 | 1.13 | PDS, position |
+| 0x07 | 1.2 | AUTH, authentication |
+| 0x08 | 1.2 | AT, AT commands |
+| 0x09 | 2.1 | VOICE, calls |
+| 0x0A | 2.11 | CAT, SIM toolkit |
+| 0x0B | 1.12 | UIM, SIM card |
+| 0x0C | 1.4 | PBM, phone book |
+| 0x0F | 1.0 | TEST |
+| 0x10 | 2.0 | LOC, position |
+| 0x11 | 1.0 | SAR, limit of the transmit power |
+| 0x12 | 1.0 | IMS, settings |
+| 0x17 | 1.0 | TS, temperature sensors. See the [temperatures](#example-temperatures-of-the-modem) |
+| 0x18 | 1.0 | TMD, thermal mitigation. Used by [qcamss8930.sys](./qcamss8930.md#passive-cooling) |
+| 0x1A | 1.0 | WDA, settings of the data link |
+| 0x1B | 1.0 | TSYNC, time synchronisation ? |
+| 0x1D | 1.0 | CSVT, video calls ? |
+
+The service 0x13 used by [qcepmadc8930.sys](./qcepmadc8930.md#qmi-service) isn't in the table: it's probably only published on the [IPC router](./qcipcrouter8930.md).
+
+### Example: operating mode of the modem
+
+The examples of this page were checked on the phone, without a SIM card, with programs started from SSH. [wp81Modem](https://github.com/fredericGette/wp81Modem) sends most of these requests, and shows the messages with its option `-v`.
+
+The program opens `\\.\QMUX\QmuxDevice` (overlapped) and reads the [operating mode](../applications/qcshutdownsvc8930.md#qmi_dms_get_operating_mode-0x002d) from the DMS service, on the port 0:
+
+| Step | Input | Output |
+|------|-------|--------|
+| [IOCTL 0x12418](#ioctl-0x12418--ioctl-0x1241c), on its own handle, then closed | `02 00 00 00` `00 00 00 00` (DMS, port 0) | DMS version 1.13 |
+| [IOCTL 0x12410](#ioctl-0x12410), on a new handle | `02 00 00 00` `00 00 00 00` | Client id 3 |
+| `WriteFile` | `00 01 00 2D 00 00 00` | |
+| `ReadFile` | | `02 01 00 2D 00 0B 00` `02 04 00 00 00 00 00` `01 01 00 00` |
+
+The messages start with the 7-byte [QMI header](../libraries/qccium8930.md#sending) (control flags, transaction id, message id, length of the TLVs). The answer has two TLVs: 0x02 = result 0 and error 0, 0x01 = operating mode 0 (online).
+
+### Example: network state
+
+Checked on the same phone, without a SIM card, with the same sequence and the service 3 (NAS, version 1.25). The requests have no TLV. All the answers have the result 0.  
+The messages and the fields are named from the public QMI definitions. The network code, the channel and the scrambling code are the same in all the answers that contain them.
+
+> [!WARNING]
+> The answers contain the cell id, the location area code (LAC) and the scrambling codes of the cells around: they can reveal where the phone is. They are masked here (`xx`): do the same before publishing an answer.
+
+| Message | TLV | Value read | Comment |
+|---------|-----|------------|---------|
+| 0x0024 GET_SERVING_SYSTEM | 0x01 | `02 02 02 02 01 05` | Not registered, searching (2); voice (2) and data (2) detached; 3GPP network (2); 1 radio interface: UMTS (5) |
+| | 0x12 | `D0 00 14 00 00` | Network 208-20 (Bouygues Telecom, France), empty name |
+| | 0x21 | `01 03 00 00 00` | Limited service (1), voice and data capable cell (3) |
+| 0x004D GET_SYS_INFO | 0x12 | `00 00 00` | GSM: no service |
+| | 0x13 | `01 01 00` | WCDMA: limited service |
+| | 0x18 | 33 bytes | WCDMA cell, see below |
+| 0x0020 GET_SIGNAL_STRENGTH | 0x01 | `9E 05` | -98 dBm (signed byte), UMTS |
+| 0x004F GET_SIG_INFO | 0x13 | `9E 1D 00` | WCDMA: -98 dBm, Ec/Io = 0x1D × -0.5 = -14.5 dB |
+| 0x0043 GET_CELL_LOCATION_INFO | 0x11 | 81 bytes | UMTS cell and 8 neighbour cells on the same channel, see below |
+| | 0x17 | `xx xx xx xx` | UMTS cell id |
+| 0x0034 GET_SYSTEM_SELECTION_PREFERENCE | 0x11 | `0C 00` | Modes allowed: GSM (0x04) and UMTS (0x08) |
+| | 0x16 | `00` | Automatic selection of the network |
+| | 0x18 | `02 00 00 00` | Voice and data |
+| 0x0031 GET_RF_BAND_INFO | 0x01 | `01 05 57 00 86 0B` | 1 entry: UMTS (5), band 0x57 (87) = WCDMA 900, channel 0x0B86 (2950) = 930.0 MHz |
+
+So without a SIM card, the modem finds a cell and measures it, but it isn't registered: only the limited service is available.
+
+TLV 0x18 of GET_SYS_INFO. Each field starts with a byte "valid" (1 = yes):  
+| Bytes | Value read | Comment |
+|-------|------------|---------|
+| 00-01 | `01 00` | Domain: none |
+| 02-03 | `01 03` | Capability of the cell: voice and data |
+| 04-05 | `01 01` | Roaming: yes |
+| 06-07 | `01 00` | Forbidden network: no |
+| 08-0A | `01 xx xx` | LAC |
+| 0B-0F | `01 xx xx xx xx` | Cell id |
+| 10-12 | `00 00 00` | Registration reject: not valid |
+| 13-19 | `01 32 30 38 32 30 FF` | Network, in text: `208`, `20` |
+| 1A-1B | `01 00` | HSPA call status |
+| 1C-1D | `01 00` | HSPA support of the cell |
+| 1E-20 | `01 xx xx` | Scrambling code |
+
+TLV 0x11 of GET_CELL_LOCATION_INFO:  
+| Bytes | Value read | Comment |
+|-------|------------|---------|
+| 00-01 | `xx xx` | Cell id (low 16 bits) |
+| 02-04 | `02 F8 02` | Network 208-20 (BCD) |
+| 05-06 | `xx xx` | LAC |
+| 07-08 | `86 0B` | Channel 2950 |
+| 09-0A | `xx xx` | Scrambling code |
+| 0B-0C | `97 FF` | Power of the cell (RSCP): -105 dBm |
+| 0D-0E | `EA FF` | Ec/Io: -22, in steps of 0.5 dB ? (-11 dB) |
+| 0F | `08` | Number of neighbour cells, then 8 bytes for each: channel, scrambling code, power, Ec/Io |
+| 50 | `00` | Number of GSM neighbour cells ? |
+
+The step of 0.5 dB is deduced: the power minus Ec/Io must be close to the total power of GET_SIG_INFO. In 5 samples, the difference was 1.5 to 9 dB with 0.5 dB, and 7 to 16 dB with 1 dB.
+
+The LAC of GET_CELL_LOCATION_INFO was different from the one of GET_SYS_INFO, for the same cell id. The reason is unknown.
+
+### Example: network scan
+
+NAS message 0x0021 NETWORK_SCAN, without TLV: the modem searches all the operators, and answers at the end (39 s). It works without a SIM card, and the state of GET_SERVING_SYSTEM is the same after the scan.
+
+| TLV | Value read | Comment |
+|-----|------------|---------|
+| 0x10 | `04 00` `D0 00 14 00 A9 05 42 59 54 45 4C` … | Number of operators (2 bytes), then for each: country (2), operator (2), status, length of the name, name: 208-20 `BYTEL` |
+| 0x11 | `04 00` `D0 00 14 00 05` … | Number, then for each, in the same order: country, operator, radio (5 = UMTS) |
+| 0x12 | `04 00` `D0 00 14 00 00` … | Number, then for each, in the same order: country, operator, 1 = operator code of 3 digits |
+| 0x13 | `00 00 00 00` | Result: 0 = complete |
+
+Status:  
+| Bits | Comment |
+|------|---------|
+| 0-1 | 1 = network used now, 2 = available |
+| 2-3 | 1 = home, 2 = roaming |
+| 4-5 | 1 = forbidden, 2 = not forbidden |
+| 6-7 | 1 = preferred, 2 = not preferred |
+
+Values read: `A9` for `BYTEL`, `AA` for `Orange` (208-01), `SFR` (208-10) and `Free` (208-15), all in UMTS. Another scan, a few minutes later, didn't find SFR: the signal was weak.
+
+### Example: device information
+
+DMS messages without TLV. The value is in the TLV 0x01 of the answer:
+
+| Message | Value read |
+|---------|------------|
+| 0x0020 GET_DEVICE_CAP | `B0 9D 57 00` = maximum transmit rate 5,742,000 bit/s, `E0 F5 41 01` = maximum receive rate 21,100,000 bit/s, `04`, `02`, then 2 radios: `04` GSM, `05` UMTS |
+| 0x0021 GET_DEVICE_MFR | `Nokia` |
+| 0x0022 GET_DEVICE_MODEL_ID | `N520` |
+| 0x0023 GET_DEVICE_REV_ID | `M8930B-AAAANAZM-2.0.242037  1  [Apr 15 2014 05:00:00]` |
+| 0x002C GET_DEVICE_HARDWARE_REV | `FF00` |
+| 0x0045 GET_BAND_CAPABILITY | `80 01 68 00 00 00 02 00`: bits 7 (GSM 1800), 8 (GSM 900), 19 (GSM 850), 21 (GSM 1900), 22 (WCDMA 2100) and 49 (WCDMA 900). TLV 0x10 (LTE bands) = 0 |
+
+The message 0x0051 (software version) is refused with the QMI error 0x10.
+
+### Example: temperatures of the modem
+
+Service 0x17 (TS):
+1. Message 0x0020 GET_SENSOR_LIST, without TLV. TLV 0x10 of the answer: `02` `02 70 61` `04 70 61 5F 31` = 2 sensors, `pa` and `pa_1` (length of the name, name). They are the power amplifiers of the radio.
+2. Message 0x0021 REGISTER_NOTIFICATION_TEMP, for each sensor: TLV 0x01 = length of the name and name (`02 70 61`), TLV 0x02 = `01` (send the temperature now). Without the length in the TLV 0x01, it's refused with the QMI error 0xD6.
+3. The modem answers, then sends the indication 0x0022: TLV 0x01 = sensor, TLV 0x02 = `00 00 00 00` (type of the report), TLV 0x10 = temperature (float).
+
+Example of indication: `04 00 00 22 00 14 00` `01 03 00 02 70 61` `02 04 00 00 00 00 00` `10 04 00 00 00 92 42` = `pa`, 73.0.
+
+The values are the ones of the channels `PA_THERM` and `PA_THERM1` of [qcxoadc8930.sys](./qcxoadc8930.md#lumia-520-channels), but they look too high to be real temperatures.
+
 ---
 
 ### IOCTL 0x12400

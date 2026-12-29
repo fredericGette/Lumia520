@@ -219,6 +219,8 @@ From the source file names found in the strings (about 2,500 distinct names). Th
 | Push-to-talk (QChat) | `core/qcen`, `core/qcmed` | `qpm*.cpp`, `qtm*.cpp`, `qfp*.cpp` |
 | Core services | `core` | `smd*.c`, `ipc_router_*.c`, `diag*.c`, `DalRPM*.c`, `npa*.c`, `dsm*.c`, `fs*.c` |
 
+The [QMI services](../../drivers/qcqmux8930.md#services-of-the-modem) offered to Windows on the phone were listed: there are 21.
+
 The code of a component can be present without being used: the image also contains LTE and CDMA code, but the Lumia 520 is a GSM / WCDMA phone.
 
 ### Nokia settings
@@ -291,7 +293,7 @@ Parameters of 216 and 217, at offset 08 (structure `ftm_tx_burst_type` of the MS
 
 ## GPS
 
-The GPS receiver is a part of the modem: the WTR1605 receives the signal, and this image computes the position (folder `modem/gps`). This section comes from the strings and the source file names of the image, nothing was tested on the phone.
+The GPS receiver is a part of the modem: the WTR1605 receives the signal, and this image computes the position (folder `modem/gps`). This section comes from the strings and the source file names of the image. On the phone, only the reception of the satellites was tested, see [Qcgnss.sys](../../drivers/qcgnss.md).
 
 | Capability | Found in the image |
 |------------|--------------------|
@@ -307,6 +309,14 @@ The GPS receiver is a part of the modem: the WTR1605 receives the signal, and th
 A capability can be in the image without being enabled on the Lumia 520. LPP and IS-801 are probably not used, because the phone has no LTE and no CDMA.
 
 The image has the QMI position service (PDS, `qmi_pds.c`). Windows uses another one, QMI_LOC: [ngp_svc.exe](../../applications/ngp_svc.md#modem-gps) receives the positions, the GPS and GLONASS ephemerides and the geofence events from it, and answers the requests of the applications through [Qcgnss.sys](../../drivers/qcgnss.md). Its assistance data come from a Nokia server in HTTPS, not from SUPL.
+
+## Without a SIM card
+
+Checked on the phone, with [wp81Modem](https://github.com/fredericGette/wp81Modem) and [wp81Gps](https://github.com/fredericGette/wp81Gps). The modem works without a SIM card:
+- its [operating mode](../../drivers/qcqmux8930.md#example-operating-mode-of-the-modem) is online,
+- it finds a 3G cell and measures it, but it isn't registered: the [service is limited](../../drivers/qcqmux8930.md#example-network-state),
+- it can [search the operators](../../drivers/qcqmux8930.md#example-network-scan),
+- the [GPS](#gps) receives satellites.
 
 ## Not known
 

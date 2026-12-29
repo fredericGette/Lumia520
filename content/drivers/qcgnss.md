@@ -362,6 +362,7 @@ Listen IOCTL: parked until the engine posts the position fix. [GnssAdapter.dll](
 Checked on the phone with the option `-g` of `wp81Gps`, which opens `\\.\GnssDriver` from LocalSystem without the location service:
 - `IOCTL 0x220040` with the parts 7 (basic, accuracy, satellites) and the session type 1, then `IOCTL 0x22004C` in a loop, until the field "final" of the fix is 1. Then `IOCTL 0x220048`.
 - Each answer has 2736 bytes. When the GPS already has a position, a first fix comes in 1 s or less, immediately followed by the final one, with the same satellites.
+- Without a position (indoors), a fix that isn't final comes every second, with the status 0 and the 3 parts present. So the satellites can be followed during the search. In 50 s, the satellites received went from 2 to 7 and the satellites used from 2 to 3, without a final fix.
 - It works while another process has position sessions in the location service. The driver isn't exclusive, even if `SupportMultipleFixSessions` is 0.
 
 Values of the satellites:
@@ -369,10 +370,10 @@ Values of the satellites:
 | Field | Values |
 |-------|--------|
 | Id | 1 to 32 for GPS. 67 to 85 were also seen: GLONASS, with the usual numbering from 65 to 96 ? |
-| Used in the fix | 1 = yes, 0xFFFFFFFF otherwise |
+| Used in the fix | 1 = yes, 0xFFFFFFFF otherwise. Also set in the fixes that aren't final, when there's no position yet |
 | Elevation | Degrees. -327.68 (-32768 / 100) = unknown |
 | Azimuth | Degrees. 655.35 (65535 / 100) = unknown |
-| Signal to noise ratio | 14 to 36 for the satellites received (dB ?), 0 for the satellites expected in view but not received |
+| Signal to noise ratio | dB ?. 0 for the satellites expected in view but not received. Received: 14 to 36 outside, 12 to 24 indoors. A low value alone doesn't exclude a satellite: one was used at 16 while another one wasn't at 17 (no ephemeris ?) |
 
 ---
 

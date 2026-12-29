@@ -163,7 +163,13 @@ Response (C structure decoded by qccium8930.dll):
 | 0x04 | 4 | Result: ≠0 = failure ? |
 | 0x08 | 4 | QMI error code (logged with ETW event 21) |
 
-The fields are read at these offsets by the binary; that the mode comes before the result is unusual for a QMI response structure ?. `sub_401EA8` returns −1 on error.
+The fields are read at these offsets by the binary. The mode comes before the result only in this C structure: in the message sent by the modem, the result comes first. `sub_401EA8` returns −1 on error.
+
+TLVs of the response, read on the phone through [qcqmux8930.sys](../drivers/qcqmux8930.md#example-operating-mode-of-the-modem):  
+| TLV | Size | Value read | Comment |
+|-----|------|------------|---------|
+| 0x02 | 4 | `00 00 00 00` | Result (2 bytes), QMI error code (2 bytes) |
+| 0x01 | 1 | `00` | Operating mode: online, on a phone without a SIM card |
 
 #### QMI_DMS_SET_OPERATING_MODE (0x002E)
 

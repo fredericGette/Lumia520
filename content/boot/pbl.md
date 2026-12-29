@@ -89,6 +89,20 @@ The C entry checks for what seems to be a **warm boot of the RPM**: if bit 7 or 
 
 (The odd entries of the table are empty.)
 
+## Timer
+
+`pbl_timer.c` uses a free-running up-counter at `0x62000`, clocked at **4.8 MHz**:
+
+| Register | Use in the PBL |
+|----------|----------------|
+| `0x62004` | Current count |
+| `0x62008` | Control. Bit 0 = enable. Bit 1 is preserved |
+| `0x6200C` | Writing 0 clears the count |
+
+The delay function (`0xC0F8`) takes a time in **microseconds**. It stops the counter, clears it, waits until it reads 0, starts it again, then polls it until the target count. The target is `µs × 0x4CD / 256` (4.8 ticks per µs), except for five usual values which are constants (1, 5, 10, 1000 and 5000 µs → `4`, `0x18`, `0x30`, `0x12C0` and `0x5DC0`). A delay of `0x35531C` µs (about 3.5 s) or more is a fatal error.
+
+The initialisation (`0xBA28`) also stops what seems to be a second timer of the same type (control register `0x62048`).
+
 ## Fuses
 
 The PBL reads its configuration from the security controller (`0x700000`, see the [memory map](../memory/README.md#0x00100000--0x01000000)): the registers at `0x706000` seem to be the fuse values seen by the hardware, those at `0x704000` the QFPROM rows. The meanings below come from how the PBL uses each bit.
@@ -206,6 +220,39 @@ The root of the Nokia chain (`Nokia Windows Bootloader Trustroot CA 000004CF KCI
 
 A failure is a fatal error (error codes 7, 8, 15, 18).
 
+### Crypto engine
+
+The SHA-1 and SHA-256 hashes are computed by the hardware **crypto engine 1** at `0x18500000` (the one used later by [qcearm8930.sys](../drivers/qcearm8930.md)), without DMA. The code around `0xC50` (data) and `0xEC8` (setup) uses these registers:
+
+| Register | Use in the PBL |
+|----------|----------------|
+| `0x18500008` | Data input, one 32-bit word at a time (big-endian value of 4 bytes of the message) |
+| `0x18500100` | Status: bit 0 = error, bit 1 = operation done, bit 2 = ready for a data word, bits 12:10 = state (not 0 once started) |
+| `0x18500200` | Size of the data to write, rounded up to 16 bytes |
+| `0x18500204` | Writing 1 starts the operation |
+| `0x18500400` | Hash configuration: `0x001` = SHA-1, `0x201` = SHA-256. Bit 14 = last segment (the engine adds the padding) |
+| `0x18500404` | Exact size of the segment, in bytes |
+| `0x18500450`–`0x1850046F` | Hash state (5 or 8 words): initial value before the operation, result after it |
+| `0x185004A0`, `0x185004A4` | Number of bytes already hashed (low, high) |
+| `0x18500500` | General configuration (`0x6074` is the last value written) |
+
+The hash state and the byte count are saved and restored between two segments, so a hash can be computed in several operations. The ROM also has code for the cipher part of the engine (`0xD70`, `0xA90`), which isn't used to authenticate SBL1.
+
+With secure boot enabled, the PBL computes 5 hashes for the SBL1 of the Lumia 520:
+
+| # | Algorithm | Size (bytes) | Data |
+|---|-----------|-------------:|------|
+| 1 | SHA-1 | 943 | Not identified (part of the leaf certificate ?) |
+| 2 | SHA-256 | 900 | Root certificate. The result is the root key hash `F771E62A…` |
+| 3 | SHA-256 | 82816 (`0x14380`) | 80-byte header + code (`0x50` + `0x14330`) |
+| 4 | SHA-256 | 40 | (`SW_ID` XOR `0x3636363636363636`), then hash 3 |
+| 5 | SHA-256 | 40 | (`HW_ID` XOR `0x5C5C5C5C5C5C5C5C`), then hash 4 |
+
+Hash 5 is the last one computed, so it should be the one compared with the signature. It ties the signature to the `SW_ID` and to the `HW_ID`.
+
+> [!NOTE]
+> These registers and hashes were checked by running the ROM in an emulator (Unicorn), with an eMMC dump and the root key hash of Nokia as fuse values: the PBL accepts SBL1, and refuses it (error code 8) if one bit of its code is changed.
+
 ## Hand-off to SBL1
 
 The PBL jumps to SBL1 with `R0` = `0x20240`. This block is filled by procedure 22 (`0x9248`): SBL1 copies 104 bytes from it (`sbl1_retrieve_shared_info_from_pbl`).
@@ -250,7 +297,14 @@ The register 4 value and the charger detection result are passed to SBL1. This p
 
 ## Error handling
 
-`pbl_error_log` (`0x6BEC`) adds an entry `{file, line, code, param1, param2, param3}` to the error log at `0x20008` (20 entries at most), and is used for errors the PBL can recover from.
+`pbl_error_log` (`0x6BEC`) adds an entry to the error log at `0x20008` (20 entries at most), and is used for errors the PBL can recover from. Its first parameter points to a 12-byte record `{line, file, code}` and the 3 others are free parameters. The 24-byte entry is a copy of them:
+
+| Offset | Content |
+|-------:|---------|
+| `0x00` | Line number |
+| `0x04` | Pointer to the source file name |
+| `0x08` | Error code |
+| `0x0C`–`0x14` | 3 parameters |
 
 `pbl_fatal_error` (`0x6CD8`) is called with a source file, a line and an error code:
 

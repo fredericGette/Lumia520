@@ -132,7 +132,7 @@ QMI messages used by the control device:
 | WDS (0 and 4) | 0x0021 | STOP_NETWORK_INTERFACE: end of the data call ([IOCTL 0x82000](#ioctl-0x82000)) |
 | DMS | 0x002E | SET_OPERATING_MODE, mode 0 (online). Sent by `sub_42ADEC` when the stored state is 3 |
 | NAS | 0x0070 | ? 8-byte request `{x, 0}`, x = 1 or 0 ([IOCTL 0x82004](#ioctl-0x82004)) |
-| NAS | 0x004D | GET_SYS_INFO ? |
+| NAS | 0x004D | GET_SYS_INFO, see an [answer of the modem](./qcqmux8930.md#example-network-state) |
 | WDS (0) | 0x006B | ? |
 
 The binary contains test/default strings: IMSI `440100123456789`, provider `DoCoMo` (NTT DoCoMo gets special device caps), `profile1`, `TDSCDMAservice`, and a provider table (`Verizon Wireless`, `Sprint`, `Vodafone`, `TMobile`, … at `.data:0x00443678`). It also holds 4 copies of the QMUX SMD channel table (`DATA5_CNTL`…`SDIO7`), apparently unused (same as [qcqmux8930.sys](./qcqmux8930.md#smd-channels)).
@@ -242,7 +242,7 @@ Inputbuffer:
 
 Updates the adapter flags `+0x9004` = (flags & ~mask) | (mask & value) (`sub_41502C`). Bit 0 is only stored. Bit 1 (0x2):
 - 1 → 0: sends NAS 0x0070 with `{1, 0}`.
-- 0 → 1: sends NAS 0x0070 with `{0, 0}`, then NAS 0x004D (GET_SYS_INFO ?) and WDS 0x006B (no TLV).
+- 0 → 1: sends NAS 0x0070 with `{0, 0}`, then NAS 0x004D (GET_SYS_INFO) and WDS 0x006B (no TLV).
 
 While bit 1 is clear, `sub_426B74` reports some NAS indications as matching (filter ?). The meaning of the bits (screen / idle state ?) is not known.  
 Returns `STATUS_SUCCESS`, or `STATUS_INVALID_PARAMETER` (0xC000000D) for a short buffer or bits above bit 1.

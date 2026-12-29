@@ -146,6 +146,17 @@ Each `CHAN` / `CBCH` entry is a package of 13 elements, stored in a 60-byte reco
 `CBCH` (calibration channels, in this order): `mvVdd` (AMUX 15, input 4), `Ground` (AMUX 15, input 3), `vRef1` (AMUX 12 = 0.625 V), `vRef2` (AMUX 13 = 1.25 V).  
 `BTTB`: 12 points `{mV, °C}` from {1680, −30} to {331, 80}. `PATB`: 34 points from {1760, −40} to {44, 125}.
 
+Values read on the phone, idle and without a SIM card, twice in a few seconds:  
+| Channel | `04-07` | Temperature |
+|---------|---------|-------------|
+| `BATT_THERM` | 24, 24 | 24 °C |
+| `BATT_THERM2` | 29, 29 | 29 °C |
+| `PMIC_THERM` | 30240, 30144 | 30.2 °C, 30.1 °C |
+| `PA_THERM` | 71, 74 | 71 °C, 74 °C ? |
+| `PA_THERM1` | 86, 88 | 86 °C, 88 °C ? |
+
+The modem gave 72 for `pa` and 87 for `pa_1` between the two readings, see the [temperatures of the modem](./qcqmux8930.md#example-temperatures-of-the-modem). The values of `PA_THERM` and `PA_THERM1` look too high for a phone that doesn't transmit: the reason is unknown (thermistors missing or different from the table `PATB` ?).
+
 ### Conversion
 
 `XoAdc_AdcConversion` (sub_404584) → `XoAdc_PerformConversionScaledResult` (sub_404460) → `XoAdc_PerformConversionRawResult` (sub_4042AC):

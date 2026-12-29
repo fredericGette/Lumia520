@@ -400,4 +400,4 @@ A value that can't be read is traced and the byte keeps the value read from the 
 `wan_cb` only handles the indication 0x22 (`QMI_WDS_PKT_SRVC_STATUS_IND_V01`): copies it into a 0x400-byte buffer (the length isn't checked) and sets the WAN event.
 
 `query_rf_band_info_and_set_notch_filter` (`sub_10007B44`): NAS message 0x31 (`QMI_NAS_GET_RF_BAND_INFO`, 0xCC-byte response, 500 ms); the dword +8 of the response is the active band. `sub_10007A88` returns 1 ("band is above 1 GHz") for the band values 4, 6, 8, 14–17, 47, 48, 80–83, 88, 90, 110–123, 126, 128–130, 135–142: notch 2 (high pass); any other band: notch 1 (low pass). The notch is sent at once with `SetNotchControl` if the FM is enabled, otherwise at the next `Enable`.  
-The mapping of these values to the QMI NAS band names isn't checked here.
+Only the value 87 was checked on the phone: it's WCDMA 900, returned with the channel 2950 (930.0 MHz), see the [answer of the modem](../drivers/qcqmux8930.md#example-network-state). It isn't in the list above, as expected for a band below 1 GHz: notch 1. The other values aren't checked.
