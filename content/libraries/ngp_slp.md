@@ -5,7 +5,7 @@ Here "SLP" is the **Simple Location Protocol**, an XML and MIME format of Nokia 
 The DLL only transports the data: it doesn't decode the content of the requests and of the answers. It's a C++ library with one worker thread, one HTTPS connection at a time, and up to several requests in each `POST`.  
 It's imported by [ngp_svc.exe](../applications/ngp_svc.md#slp-gateway), which uses it to download the [assistance data](./ngp_core.md#assistance-data) of [ngp_core.dll](./ngp_core.md), and by [ngp_aop.dll](./ngp_aop.md) (services [`position`](./ngp_aop.md#online-positioning) and [`fingerprint`](./ngp_aop.md#upload)). It relies on [WINHTTP.dll](./winhttp.md) for the network and on [ngp_pos.dll](./ngp_pos.md) for the threads, the timers and the identity of the phone.
 
-Location on the phone: ? (its client certificate is in `C:\PROGRAMS\nGPSvc\cert`).  
+Location on the phone: `C:\Windows\System32\ngp_slp.dll` (its client certificate is in `C:\PROGRAMS\nGPSvc\cert`).  
 
 190 856 bytes, 1704 functions, most of them C++ templates. Version string `2.0.14.0220`, PDB `wpodnpclient-releases_2.0.14.0220\build\windows\vs12\posclient\ARM\Win8.1Release\ngp_slp.pdb`. The names of the classes come from the RTTI. The names of the methods don't exist in the binary: they're descriptions, except the ones of the exports.
 

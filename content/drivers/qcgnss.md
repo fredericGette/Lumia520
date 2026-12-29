@@ -359,6 +359,21 @@ This IOCTL is processed by Qcgnss.sys
 
 Listen IOCTL: parked until the engine posts the position fix. [GnssAdapter.dll](../libraries/gnssadapter.md#gnss_fixdata) sends the session id (4 bytes) as input, and describes the output.
 
+Checked on the phone with the option `-g` of `wp81Gps`, which opens `\\.\GnssDriver` from LocalSystem without the location service:
+- `IOCTL 0x220040` with the parts 7 (basic, accuracy, satellites) and the session type 1, then `IOCTL 0x22004C` in a loop, until the field "final" of the fix is 1. Then `IOCTL 0x220048`.
+- Each answer has 2736 bytes. When the GPS already has a position, a first fix comes in 1 s or less, immediately followed by the final one, with the same satellites.
+- It works while another process has position sessions in the location service. The driver isn't exclusive, even if `SupportMultipleFixSessions` is 0.
+
+Values of the satellites:
+
+| Field | Values |
+|-------|--------|
+| Id | 1 to 32 for GPS. 67 to 85 were also seen: GLONASS, with the usual numbering from 65 to 96 ? |
+| Used in the fix | 1 = yes, 0xFFFFFFFF otherwise |
+| Elevation | Degrees. -327.68 (-32768 / 100) = unknown |
+| Azimuth | Degrees. 655.35 (65535 / 100) = unknown |
+| Signal to noise ratio | 14 to 36 for the satellites received (dB ?), 0 for the satellites expected in view but not received |
+
 ---
 
 ### IOCTL 0x220080 — IOCTL_GNSS_INJECT_AGNSS

@@ -4,7 +4,7 @@ Engine of the Nokia/Microsoft GNSS service ("Next Generation Positioning" ?): it
 It's a C library without any thread, driver or network access of its own. It implements a **message bus**, and a set of [modules](#modules) that register handlers on this bus. Everything outside (modem, driver, files, sensors, network) is done by adapters of the host, which exchange messages with it.  
 It's loaded by [ngp_svc.exe](../applications/ngp_svc.md#core), whose page describes the adapters. The requests come from [GnssAdapter.dll](./gnssadapter.md) through [Qcgnss.sys](../drivers/qcgnss.md).
 
-Location on the phone: ?  
+Location on the phone: `C:\Windows\System32\ngp_core.dll`  
 
 Version string `R14w19.0:3058.51000.4130.98`, build date `Jan 28 2015`. The names of the modules are the names of the source files (`ngp_core\<folder>\<file>.c`), which remain in the binary. The texts of the WPP traces don't, so the names of the messages are descriptions.
 

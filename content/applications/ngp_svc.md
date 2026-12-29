@@ -4,7 +4,7 @@ Nokia/Microsoft GNSS engine service ("Next Generation Positioning" ?), service n
 `ngp_svc.exe` (223 624 bytes, 732 functions, C++, PDB `E:\build_e\subtask\9BE4833D_98\output\gnss\fre\ngp_svc.pdb`, build strings `Jan 28 2015` `15:58:14`) contains almost no positioning logic. It hosts a **message bus** implemented by [ngp_core.dll](../libraries/ngp_core.md), and connects it to the rest of the phone with a set of adapters: GNSS driver, GPS of the modem (QMI), cellular measurements (QMI), sensors, Wi-Fi scans, location server of Nokia (SLP), HTTP, files, power and audio state.  
 The decisions are taken in [ngp_core.dll](../libraries/ngp_core.md) (engine: decodes the client requests, chooses the sources, predicts the orbits), in [ngp_aop.dll](../libraries/ngp_aop.md) (network positioning from cells and Wi-Fi, based on the common library [ngp_pos.dll](../libraries/ngp_pos.md)), and in `ngp_tp.dll`, which isn't analysed here (navigation with the inertial sensors). [ngp_slp.dll](../libraries/ngp_slp.md) is the connection to the location server of Nokia.
 
-Location on the phone: ?  
+Location on the phone: `C:\Windows\System32\ngp_svc.exe`  
 
 The names of the QMI messages below don't come from the binary: they're the public names of the Qualcomm services with the same service and message ids. The texts of the WPP traces aren't in the binary, so the names of the bus messages are descriptions.
 

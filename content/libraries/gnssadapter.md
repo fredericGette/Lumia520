@@ -6,7 +6,7 @@ It is loaded in the location service `lfsvc`. The binaries that contain the IIDs
 
 The function names come from the symbols of the DLL (`gnssadapter.pdb`). The names of the values (command types, notification types, triggers…) and of most of the IOCTLs come from the ETW manifest of the location framework, in the resources of `LocationServiceProviderResources.dll`. The names of the fields that are never traced come from `gnssdriver.h` (Windows 10) and are marked with "?" when the code doesn't confirm them.
 
-Location on the phone: ?  
+Location on the phone: `C:\Windows\System32\GnssAdapter.dll`  
 
 ### Imports
 
@@ -40,8 +40,8 @@ The other imports (msvcrt, rtlsupport, errorhandling, delayload, heap-obsolete) 
 | [SecRuntime.dll](./secruntime.md) | delay-load: `CapabilityCheck`, `QueryTransientObjectSecurityDescriptor`, `FreeTransientObjectSecurityDescriptor` | Capabilities of the callers, security of the event `SuplCspUpdatedEvent` |
 | `dmwappushsvc.dll` | delay-load: `WBXMLToTextXMLGeneric`, `WSPFreeBuffer` | Decodes the [SUPL bootstrap file of the SIM](#hslp-of-the-sim) |
 | `GnssAdapterRes.dll` | `LoadLibraryExW` as a data file, `LoadStringW` | Texts of the dialog (the strings are in its `.mui`, not available) |
-| Location component factory {A7B9649E-FECE-4AE3-958C-C36B133E937F} | `CoCreateInstance`, in-process | Creates the other [components](#components-of-the-framework), and gives an `ILocationManager`. Server: `LocationFramework.dll` ? |
-| `LocationWebproxy.dll` ? | component 4 | Downloads the [assistance data](#assistance-data-a-gnss) |
+| Location component factory {A7B9649E-FECE-4AE3-958C-C36B133E937F} | `CoCreateInstance`, in-process | Creates the other [components](#components-of-the-framework), and gives an `ILocationManager`. Server: `LocationFramework.dll` |
+| `LocationWebproxy.dll` | component 4 | Downloads the [assistance data](#assistance-data-a-gnss) |
 | Cellular API {3F9A55B0-8355-4CE4-B6D6-A65CAC63DB67}, IID {BC5D649C-7DD5-4FEE-BBC2-B80D73ABED98} | `CoCreateInstance` | Registration status, IMSI and files of the SIM. Server: `CellularAPI.dll` ? |
 | `SuplCsps.dll` (not analysed) | [registry](#registry) and event `SuplCspUpdatedEvent` | Configuration service provider that receives the SUPL settings of the operator |
 
@@ -77,7 +77,7 @@ The class has no ATL registration script: its registry keys aren't written by `D
 | 0x1C | `StopFixSession` | 0x1000E4A0 | |
 | 0x20 | `get_NotificationHandle` | 0x1000C8E0 | Duplicate of the event signalled when the session has a new position |
 | 0x24 | `ClearAGnssData` | 0x1000C988 | Mask: 1 time, 2 position, 4 blob |
-| 0x28 | `put_EnableSatelliteData` | 0x1000CA0C | Asks for the satellites in the fixes of the sessions started or modified afterwards |
+| 0x28 | `put_EnableSatelliteData` | 0x1000CA0C | Asks for the satellites in the fixes of the sessions started or modified afterwards. Its caller isn't known; it doesn't seem to be called for a [single position request](./geolocation.md#check-on-the-phone) |
 | 0x2C | `put_LocationSwitch` | 0x1000CA5C | State of the master switch: command 1, then command 2 (see [SUPL](#supl-configuration)) |
 | 0x30 | `put_EngineState` | 0x1000CAB8 | 1 warm, 2 cold, 3 hot, 5 reset: commands 6, 7, 8 and 9 |
 | 0x34 | `Dispose` | 0x1000CB24 | |
@@ -203,7 +203,7 @@ When a `LISTEN_AGNSS` completes, the request (type at +0x08, blob format at +0x0
 | 2 Position (0x1000DA7C) | A single shot `LOCATIONREQUEST` {1, 2 (any accuracy), 0, 0, 30000 ms, 0} to the location service itself, method +0x10 of `ILocationManager` | Position found by the other engines (Wi-Fi, cells), also kept at +0x518 |
 | 3 Blob (0x1000CDFC) | Web service proxy, method +0x30 | File of the format asked: 1 XTRA1, 2 XTRA2, 4 LTO, 8 XTRA3 |
 
-The web service proxy is the component 4 (`LocationWebServiceProxy`, {EEBB662E-423D-46AA-B468-912C45623B2A}, method +0x38 = cancel). The wait of the position has no timeout of its own.  
+The web service proxy is the component 4 (`LocationWebServiceProxy`, CLSID {0D9D975A-C577-4B5C-93B0-D1BE4944DEDE} in the registry of the phone, interface {EEBB662E-423D-46AA-B468-912C45623B2A} ?, method +0x38 = cancel). The wait of the position has no timeout of its own.  
 The result is sent with `INJECT_AGNSS` ([format](#gnss_agnss_inject)), even on failure: the status is then the HRESULT turned into an NTSTATUS (0xC0000000 + its lower 27 bits). Then `LISTEN_AGNSS` is sent again.
 
 ### Network-initiated requests
@@ -451,7 +451,7 @@ After a recoverable error, the DLL listens again. After an unrecoverable one, it
 | 0x20 | 0x30 | Basic: latitude (+0x28), longitude (+0x30), altitude (+0x38), speed (+0x40), heading (+0x48), doubles |
 | 0x50 | 0x40 | Accuracy: horizontal (+0x58), vertical (+0x6C) and speed (+0x70) accuracies (integers), position (+0x84) and horizontal (+0x88) dilutions of precision (floats) |
 | 0x98 | 4 | Number of satellites |
-| 0xA0 | 32 each | Satellite: id, used in the fix, then elevation, azimuth and signal to noise ratio ? (doubles) |
+| 0xA0 | 32 each | Satellite: id (+0x00), used in the fix (+0x04), then elevation (+0x08), azimuth (+0x10) and signal to noise ratio (+0x18), doubles. Values seen on the phone in [Qcgnss.sys](../drivers/qcgnss.md#ioctl-0x22004c--ioctl_gnss_get_fixdata) |
 
 #### GNSS_AGNSS_INJECT
 
@@ -542,7 +542,7 @@ After a recoverable error, the DLL listens again. After an unrecoverable one, it
 
 | Value | Type | Comment |
 |-------|------|---------|
-| `DriverPath` | string | Path of the device. Its content isn't in the DLL: `\\.\GnssDriver` ? |
+| `DriverPath` | REG_SZ | Path of the device: `\\.\GnssDriver` on the Lumia 520 |
 
 `HKLM\SYSTEM\CurrentControlSet\Services\lfsvc\Components\SUPL` (also used by `SuplCsps.dll`):
 

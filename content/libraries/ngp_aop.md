@@ -4,7 +4,7 @@ Network positioning library of Nokia: it computes the position of the phone from
 It has two sources of positions: an **online** one (it sends the measurements to the location server of Nokia, which returns a position) and an **offline** one (it downloads radio maps, and computes the position on the phone). It also does two things that aren't needed to answer a request: it **learns** the position of the cells seen during a GNSS fix, and it **collects fingerprints** (GNSS position + cells + access points) and uploads them to Nokia.  
 It's loaded by [ngp_svc.exe](../applications/ngp_svc.md#network-positioning), which supplies the measurements. It relies on [ngp_pos.dll](./ngp_pos.md) for the system functions, the data types and the measurements, and on [ngp_slp.dll](./ngp_slp.md) to talk to the location server.
 
-Location on the phone: ? (it uses the folder `C:\PROGRAMS\nGPSvc`).  
+Location on the phone: `C:\Windows\System32\ngp_aop.dll` (it uses the folder `C:\PROGRAMS\nGPSvc`).  
 
 1 315 720 bytes, 12 813 functions, most of them C++ templates. File version `2.0.14.0130 arm`. The names of the classes come from the RTTI. The names of the methods don't exist in the binary: they're descriptions, except the ones of the exports.
 

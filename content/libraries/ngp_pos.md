@@ -4,7 +4,7 @@ Common library of the network positioning of Nokia (`posclient`): system functio
 In spite of its name it doesn't compute any position. That's done by [ngp_aop.dll](./ngp_aop.md), which is its main user. `ngp_pos.dll` also contains the converter of the measurements (cells, Wi-Fi, GNSS) given by [ngp_svc.exe](../applications/ngp_svc.md#network-positioning).  
 It's imported by [ngp_aop.dll](./ngp_aop.md) (534 functions), [ngp_slp.dll](./ngp_slp.md) (26: threads, timers, files, identity of the phone) and [ngp_svc.exe](../applications/ngp_svc.md) (18: `PositionEstimate` only).
 
-Location on the phone: ? (the library itself uses the folder `C:\PROGRAMS\nGPSvc`).  
+Location on the phone: `C:\Windows\System32\ngp_pos.dll` (the library itself uses the folder `C:\PROGRAMS\nGPSvc`).  
 
 844 168 bytes, 6572 functions, most of them C++ templates. The original name in the version resource is `ngp_aop_adapt.dll`, product version `2.0.14.0220`, file version `2.0.13.1218 arm`. The names of the classes and of the exported methods come from the binary. The methods that are only in a vtable have no name: they're descriptions.
 

@@ -101,7 +101,7 @@ Values read by `hdd_ReadConfig` (`sub_5EDF6C`) from the table at `.rdata:0x005F3
 | gP2POperatingChannel / gP2PListenChannel | 6 / 6 | 1 | 252 / 11 | Wi-Fi Direct |
 | gP2PPSSelection, gP2PPSCTWindow, gP2PNoA… | 0 | | | Wi-Fi Direct power save |
 | gEnableLTECoex | 0 | 0 | 1 | Firmware LTE coexistence (`WNI_CFG_ENABLE_LTE_COEX`) |
-| BandCapability | 0 | 0 | 2 | 0 = 2.4 + 5 GHz, 1 = 2.4 GHz, 2 = 5 GHz. See [IOCTL 0x12208C](#ioctl-0x12208c) |
+| BandCapability | 0 | 0 | 2 | 0 = 2.4 + 5 GHz, 1 = 2.4 GHz, 2 = 5 GHz. `1` on the Lumia 520 (the adapter is installed by `qcwlan_24ghz8930.inf`). See [5 GHz](#5-ghz) and [IOCTL 0x12208C](#ioctl-0x12208c) |
 | McastBcastFilter | 0 | 0 | 3 | |
 | hostArpOffload | 0 | 0 | 1 | Uses `GetUnicastIpAddressTable` (NETIO) |
 | gEnableDFSChnlScan | 1 | 0 | 1 | |
@@ -191,7 +191,7 @@ The DPP is accessed by `sub_53CDB4` / `sub_53CE80` (size) / `sub_53D100` (read) 
 |------|-----|
 | `QCOM\WLAN.PROVISION` | MAC addresses (`sub_5076D0`, `vos_nv_readMultiMacAddress`), must be ≥ 9 bytes. See below |
 | `QCOM\REG_DOMAIN.PROVISION` | Country code → regulatory domain table (`vos_nv_readRegDomain`), ≤ 903 bytes: byte 0 = 1, u16 count, then `count` entries of 3 bytes (domain, 2-char country code). Replaced by the `RegDomainFileName` file when present. The built-in table (`.rdata:0x005F4A08`) is used otherwise |
-| `QCOM\WLAN_CLPC.PROVISION` | Closed-loop power control NV data (28456 bytes), **written** by `sub_507F70` when the firmware updates the NV items (unless `CLPCFileName` redirects it) |
+| `QCOM\WLAN_CLPC.PROVISION` | Closed-loop power control NV data (28456 bytes), **written** by `sub_507F70` when the firmware updates the NV items (unless `CLPCFileName` redirects it). See [TX power calibration](#tx-power-calibration) |
 | `\SystemRoot\system32\wlanfw_macfw.bin` | Firmware file 0 of `vos_get_binary_blob` (`sub_50E980`) |
 | `\SystemRoot\system32\cfg.dat` (`ConfigFileName`) | Firmware file 1: STA configuration downloaded to the firmware by `WDA_WniCfgDnld` (`sub_5107D4`) |
 | `\SystemRoot\system32\wlan_country_info.dat` | Firmware file 2 |
@@ -206,6 +206,29 @@ Content of `WLAN.PROVISION` (`sub_5ED89C`):
 | 09-… | | Up to 4 more MAC addresses (Wi-Fi Direct / session addresses). Missing ones are derived from the first one |
 
 If the file is missing or too short, the `NetworkAddress` override is used, otherwise an error is logged ("No valid DPP or NetworkAddress key Override").
+
+#### TX power calibration
+
+Content of `WLAN_CLPC.PROVISION` on a Lumia 520 (file dated 2013-07-19). One block of 256 bytes per channel:  
+| Offset | Blocks | Channels | Content |
+|--------|--------|----------|---------|
+| 0x1828 | 14 | 1–14 (20 MHz) | Calibrated |
+| 0x2628 | 31 | 4.9 / 5 GHz (20 MHz) ? | **All zeros** |
+| 0x4528 | 9 | 2.4 GHz bonded channels (40 MHz) ? | Calibrated |
+| 0x4E28 | | 5 GHz bonded channels (40 MHz) ? | All zeros (up to 0x68C8) |
+
+The channel order is assumed to be the one of the Linux "Prima" driver (14 channels at 2.4 GHz, 7 at 4.9 GHz, 24 at 5 GHz, then the bonded channels): the number of blocks matches.
+
+### 5 GHz
+
+The Lumia 520 doesn't receive 5 GHz networks, even when the driver allows them. Tested on the phone (2026-12-29) with an access point transmitting on 2.4 GHz (channel 6, received at -55 dBm) and on 5 GHz:  
+| Setting | Valid channels ([IOCTL 0x122094](#ioctl-0x122094)) | 5 GHz networks found |
+|---------|----------------|----------------------|
+| `BandCapability`=1 (original value) | 1–13 | 0 |
+| Band 0 set with [IOCTL 0x12208C](#ioctl-0x12208c), without reboot | 1–13 | 0 (4 scans) |
+| `BandCapability`=0, then reboot | 1–13, 36–64, 100–140 | 0 (7 scans with the access point on channel 100, 5 scans on channel 36) |
+
+The channel 36 isn't a DFS channel, so the result doesn't come from the passive scan of the DFS channels. With the missing [TX power calibration](#tx-power-calibration), it indicates that the 5 GHz path isn't usable on this phone. The exact cause (antenna, filters ?) isn't known: the WCNSS firmware contains the 5 GHz code, see [WCNSS firmware](../wcnss_firmware/README.md#5-ghz-support).
 
 ### LTE coexistence
 
@@ -542,6 +565,9 @@ Inputbuffer:
 | 00-03 | 00 00 00 00 | 0 = 2.4 + 5 GHz, 1 = 2.4 GHz only, 2 = 5 GHz only. > 2 → `STATUS_UNSUCCESSFUL` |
 
 If the value differs from the current band (`sub_4C4C34`): the running scan is aborted, every session is torn down (infrastructure: disconnect; group owner / AP: stop BSS; P2P device port: close session), then `sme_SetFreqBand` (`sub_4C4BD8`) applies the band.
+
+> [!NOTE]
+> Tested on a Lumia 520 started with `BandCapability`=1: setting the band 0 succeeds but doesn't add the 5 GHz channels to the valid channels. They are only added when `BandCapability`=0 at boot, see [5 GHz](#5-ghz).
 
 ---
 

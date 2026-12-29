@@ -7,7 +7,7 @@ Any application that uses `Geolocator` loads this DLL. In the binaries documente
 
 The function names come from the symbols of the DLL (`geolocation.pdb`). `WDG` stands for `Windows::Devices::Geolocation` below. The names of the methods and fields of the location service interfaces come from the metadata of `LocationService.Interop.ni.dll`, the .NET import of the same type library; their offsets were checked against the code of `Geolocation.dll`.
 
-Location on the phone: ?  
+Location on the phone: `C:\Windows\System32\Geolocation.dll`  
 
 ### Imports
 
@@ -44,7 +44,7 @@ Files used other than the static imports.
 | File | How | Use |
 |------|-----|-----|
 | `LocationFramework.dll`, in the `lfsvc` service | `CoCreateInstance` {08D9DFDF-C6F7-404A-A20F-66EEC0A609CD}, local server ([connection](#connection)) | Positions and geofences |
-| `LocationFrameworkPS.dll` ? | COM proxy/stub (it contains the IIDs of `ILocationManager` and `IGeofenceAppBoundary`) | Marshaling of the calls to the service |
+| `LocationFrameworkPS.dll` (CLSID {270411D9-9832-48D5-BC1C-CE606B00F42E}) | COM proxy/stub (it contains the IIDs of `ILocationManager` and `IGeofenceAppBoundary`) | Marshaling of the calls to the service |
 | WinRT `Windows.System.Threading.Core.SignalNotifier` | `RoGetActivationFactory` | Wait on the geofence events of the service ([signals](#signals)) |
 | WinRT `Windows.Foundation.PropertyValue` | `RoGetActivationFactory` | `IReference<double>` and `IReference<DateTime>` values |
 | WinRT `Windows.Foundation.Diagnostics.AsyncCausalityTracer` | `RoGetActivationFactory` | WRL trace of the asynchronous operations |
@@ -118,8 +118,8 @@ A new connection is made for each session. The access check is done by the servi
 | 0x0C | `get_PositionInfoStatus(POSITIONINFO_STATUS *)` | Yes |
 | 0x10 | `get_PositionInfoCoordinate(POSITIONINFO_COORDINATE *)` | Yes |
 | 0x14 | `get_PositionInfoAccuracy(POSITIONINFO_ACCURACY *)` | Yes |
-| 0x18 | `get_PositionInfoSatellites` | No |
-| 0x1C | `get_PositionInfoVenue` | No |
+| 0x18 | [`get_PositionInfoSatellites(POSITIONINFO_SATELLITES *)`](#position-structures) | No |
+| 0x1C | `get_PositionInfoVenue(ILocationVenueInformation **)` | No |
 
 `IGeofenceAppBoundary` {7F062E80-7A1C-4C20-8716-3F1302D01E4C}:
 
@@ -164,7 +164,7 @@ The service also defines the accuracy type 3 (highest) and the session types 4 (
 
 | Offset | Size | Comment |
 |--------|------|---------|
-| 0x00 | 4 | HRESULT of the position |
+| 0x00 | 4 | HRESULT of the position. 0x10000000 for a valid GPS position, see [below](#check-on-the-phone) |
 | 0x04 | 4 | Positioning engine, see below |
 | 0x08 | 8 | Time given by the positioning engine, 0 = none → `PositionSourceTimestamp` |
 | 0x10 | 8 | Time → `Timestamp` |
@@ -193,6 +193,15 @@ The service also defines the accuracy type 3 (highest) and the session types 4 (
 | 0x2C | 4 | Vertical dilution of precision (float) |
 
 The dilutions of precision are given in `SatelliteData`, only when they are greater than 0.
+
+`POSITIONINFO_SATELLITES` (0x808 bytes), not used by this DLL:
+
+| Offset | Size | Comment |
+|--------|------|---------|
+| 0x00 | 4 | `SatelliteCount` |
+| 0x08 | 64 × 32 | `SatelliteData`: `SatelliteId` (+0x00), `UsedInPositioning` (+0x04), then `Elevation` (+0x08), `Azimuth` (+0x10) and `SignalToNoiseRatio` (+0x18) as doubles |
+
+On the phone, the service never gave them: see [below](#check-on-the-phone).
 
 Positioning engine → `PositionSource`:
 
@@ -234,6 +243,18 @@ Positioning engine → `PositionSource`:
 | 0xE0 | 0x30 | `POSITIONINFO_COORDINATE` |
 | 0x110 | 0x30 | `POSITIONINFO_ACCURACY` |
 | 0x140 | 0x18 | `POSITIONINFO_STATUS`. If its HRESULT is a failure, the report has no position |
+
+#### Check on the phone
+
+The connection and the single position requests (not the tracking, nor the geofences) were checked on a Lumia 520 with `wp81Gps`, a console application started by LocalSystem (SSH session). It isn't packaged, so it has no `ID_CAP_LOCATION` capability: LocalSystem is accepted by the access and launch permissions of the AppID {020FB939-2C8B-4DB7-9E90-9527966E38E5} (`LocalService` = `lfsvc`).
+
+- **Creation**: `CoCreateInstance` works, but `CoCreateInstanceFromApp` fails with `REGDB_E_CLASSNOTREG` (0x80040154). In a phone build, `combaseapi.h` replaces the first one by the second one, unless `_COCREATE_API_NO_INLINE` is defined.
+- **Master switch**: `get_LocationMasterSwitch` gives 1 when location is on. The registry value `Status` of `HKLM\SYSTEM\CurrentControlSet\Services\lfsvc\Service\Configuration` was also 1 (same setting ?).
+- **Valid position**: the HRESULT of `POSITIONINFO_STATUS` is 0x10000000, not `S_OK`. It must be tested with `SUCCEEDED`.
+- **No position**: the event is also set at the end of the response time. `get_NewPositionInfo` succeeds, the HRESULT of the status is 0x800705B4 (`ERROR_TIMEOUT`), and `get_PositionInfoCoordinate` and `get_PositionInfoAccuracy` return `S_FALSE` with NaN values.
+- **Satellites**: with a valid GPS position, `get_PositionInfoSatellites` returns `S_FALSE` and 0 satellites. The driver gives them, when they are [asked directly](../drivers/qcgnss.md#ioctl-0x22004c--ioctl_gnss_get_fixdata).
+- **End before the response time**: a single request of 300 s, with another request running at its beginning, ended after 123 s with the engine 3 (Wi-Fi) and 0x800B0101 (`CERT_E_EXPIRED`), while the clock of the phone was right. The certificate of the online positioning service is the likely cause ?
+- **Delays**: the first GPS position came after 39 s outside, and the next ones in about 0.25 s while the GPS was still on. The accuracy was between 4 and 19 m. There was no position indoors.
 
 ### Geolocator
 

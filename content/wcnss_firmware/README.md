@@ -18,7 +18,7 @@ The firmware logs a lot with its own function names (`"%s: %d: …"` with `__fun
 | Partial, ratio 0.7–0.8 | ≈ 93 % |
 | Ratio < 0.7 | Mostly wrong, not kept |
 
-The names of the WLAN HAL code (`halMsg_*`) are the least reliable: it differs the most between the two builds. Example of a wrong name: the start function of the module 3 (see [WCN modules](#wcn-modules)) is called `LLM_ProcTimer_WAKEUP`. The names `sub_xxxx` below are functions without a name.
+The names of the WLAN HAL code (`halMsg_*`) are the least reliable: it differs the most between the two builds. Example of a wrong name: the start function of the module 3 (see [WCN modules](#wcn-modules)) is called `LLM_ProcTimer_WAKEUP`. Another one: `halPhy_Is5GSupported` (`0x8F1376AA`) only checks that the length of a string is greater than 23. The names `sub_xxxx` below are functions without a name.
 
 ## Version
 
@@ -236,34 +236,156 @@ The FM radio is handled by the Bluetooth module (`WCN_BT_ModuleCreate`, `BTFM_*`
 | Opcode | OGF | Group (Linux names) | Handled by the firmware | Sent by qcfmminiport.dll |
 |--------|-----|---------------------|-------------------------|--------------------------|
 | `0x4C01–0x4C18` | `0x13` | Receive control | Yes (switch with 24 cases) | Yes |
-| `0x5001`, `0x5007`, `0x5008`, `0x5009` | `0x14` | **Transmit control** | Yes | **No** |
+| `0x5001–0x5009` | `0x14` | **Transmit control** | Yes | **No** |
 | `0x5401–0x5404`, … | `0x15` | Common control (tune, calibration…) | Yes | Yes |
 | `0x58xx` | `0x16` | Status parameters | ? (not compared in `sub_8F0762E0`, handled elsewhere ?) | Yes |
 | `0xFC03`, … | `0x3F` | Diagnostic | Yes | Yes |
 
-Transmit commands (the names are those of `radio-iris` for the same OCF, the firmware itself has no names):
+Transmit commands. The firmware has names only for `FM_HIF_CMD_SetTxConfig` and `FM_HIF_CMD_SetToneGenerator` (strings of `fm_hif_tx_cmds.c`), the others are descriptions. Unless noted, the answer is only a status byte: 0 = OK, `0x0C` = not allowed in this state, `0x12` = invalid parameter. "Tested" = accepted by a phone, see [Transmit test](#transmit-test).
 
-| Opcode | `radio-iris` name | Firmware |
-|--------|-------------------|----------|
-| `0x5001` | Enable transmitter ? | `sub_8F0756D4`: reads and updates the FM registers 3 and 10, answers 3 bytes. Not clearly an "enable" |
-| `0x5007` | ? | `sub_8F075E7C`: answers status 0 and the value 62 |
-| `0x5008` | RDS RadioText (RT) | `sub_8F075C8C`: only when the FM is on (`sub_8F06C386() != 0`); mode byte (0 or 1, else error 18), 16-bit value, 2 bytes, then a text of **1–64 bytes** (64 = RDS RadioText length) |
-| `0x5009` | RDS Program Service name (PS) | Handled, not decoded |
+| Opcode | Command | Parameters | Firmware |
+|--------|---------|------------|----------|
+| `0x5001` | **Enable the transmitter** | none | `sub_8F0756D4`: sets the bit 1 of the FM register 3 (the receiver enable `0x4C01` sets the bit 0), then `sub_8F067C8A` sets the FM mode to 2. Answer: status, emphasis, RDS standard. Tested |
+| `0x5002` | Disable the transmitter | none | `sub_8F0757DC`: clears the same bit. Tested |
+| `0x5003` | Get the transmit configuration | none | `sub_8F075814`. Answer: status, emphasis, RDS standard, lowest and highest frequency (dwords, kHz). Tested |
+| `0x5004` | `SetTxConfig` | 10: emphasis (0–1), RDS standard (0–2), lowest and highest frequency (dwords, 76 000–108 000 kHz) | `sub_8F0758EE`. Tested |
+| `0x5005` | **Load raw RDS groups** | 1 + 8 × n: n (≤ 31), then n groups of four 16-bit words (blocks A, B, C, D, little endian) | `sub_8F075A32`: replaces the content of the queue. Answer: status, number of groups accepted. Tested |
+| `0x5006` | Raw RDS control | 2: mode, count | `sub_8F075B02`, only when tuned. Mode 0: pause, 1: repeat the queue continuously, 2: send it `count` times (1–62), 3: clear the queue. Mode 1 tested; mode 3 is refused (`0x0C`) while the groups are being sent |
+| `0x5007` | Size of the RDS queue | none | `sub_8F075E7C`. Answer: status, 62 (constant). Works even when the FM is off. Tested |
+| `0x5008` | RDS RadioText (RT) | 5 + n: mode (1 = start, 0 = stop), PI code (16 bits), program type ?, n, text (1–64 bytes) | `sub_8F075C8C`. Tested |
+| `0x5009` | RDS Program Service name (PS) | 6 + 9 × n: mode (1 = start, 0 = stop), PI code (16 bits), program type ?, repeat count ? (1–15), n (1–12), n names of 9 bytes | `sub_8F075D4A`. Tested |
+
+The frequency is set with the same command as the receiver, `0x5401` (dword, kHz): the answer is a command status event `0x10`, then a tune status event `0x01`.  
+While raw groups are sent, the firmware sends the event `0x0E` (2 bytes: 0, 62), built by `sub_8F077D08`, each time the queue has been sent.
+
+Diagnostic commands useful with the transmitter (all refused with `0x0C` when the FM is off):
+
+| Opcode | Command | Parameters | Firmware |
+|--------|---------|------------|----------|
+| `0xFC04` | **Read a FM register of the WCN3660** | 2: register (16 bits) | `sub_8F0748B2` → SSBI read `sub_8F075EC4`. Answer: status, value (8 bits). Tested |
+| `0xFC05` | Write a FM register of the WCN3660 | 3: register (16 bits), value | `sub_8F07491C` → SSBI write `sub_8F075F38`. Not tested |
+| `0xFC08` | `SetToneGenerator` | 1: tone (0 = none, 1–7) | `sub_8F075E3E` → `sub_8F06FDBA`: stops the audio stream and fills the 960-byte audio buffer with a built-in waveform. Tested |
+
+### Receiver capabilities
+
+From the firmware, [qcfmminiport.dll](../libraries/qcfmminiport.md) and tests on two phones (no datasheet of the WCN3660 was used):
+
+| Capability | Value | Source |
+|------------|-------|--------|
+| Frequency range | 87.5–108.0 MHz | `sub_8F073FE2` (tune command `0x5401`) answers `0x12` outside this range, so most of the Japanese band (76–90 MHz) is out of reach. Tested: 76.0 and 87.45 MHz are refused; 108.05 MHz is accepted (the check has a step of 100 kHz) but the tune status event never comes |
+| Tuning step | 50 kHz | `sub_8F06751E` converts the frequency to units of 50 kHz. Tested. Windows Phone uses 100 or 200 kHz, depending on the region (registry) |
+| Tuning time | ~0.11 s | Measured between the command `0x5401` and the tune status event |
+| RSSI | Steps of 1 dB, lowest value −114 dBm | Measured. The accuracy of the dBm values isn't known |
+| Broadcast stations received | −111 to −92 dBm | Measured, headset plugged in. −111 dBm is only detected, not necessarily listenable: the real sensitivity isn't known |
+| Channel width | ~150–200 kHz ? | Estimated from the width of the 96.0 MHz interference |
+| Antenna | Headset cable | See [Antenna inputs](#antenna-inputs) |
+
+Features tested on real stations, with a headset (one phone):
+
+| Feature | Commands | Result |
+|---------|----------|--------|
+| Search | `0x4C0E` with 0, 1, direction (0 = up, 1 = down) | Stops on the next station (4 stations found, −96 to −107 dBm) in 1.3–2.5 s, and wraps at the end of the band |
+| RDS groups | `0x4C12` with the mask `FFFFFFFF`, then 1 and 0 (dword, byte) | Event `0x08` for each group: 11.4 groups/s, the full rate of RDS, at −96 to −100 dBm |
+| Station name (PS) | | Event `0x09` |
+| RadioText (RT) | `0x4C13` with the mask `0xFF` | Event `0x0A`: the text received so far, sent again each time it grows. With the mask 0, the text can still be read from the raw groups (type 2A) |
+| Alternative frequencies | | Event `0x0B`: current frequency (dword, kHz), PI code (16 bits), number of frequencies (byte), frequencies (dwords, kHz) |
+| RDS counters | `0x5801` | Counts the groups received |
+
+Not confirmed:
+
+- Stereo: no stereo status event (`0x03`) was received with `0x4C06` = 0, 1, 1, 1. The signal may be too weak (−96 dBm at best), or the parameters wrong.
+- Audio: the sound itself wasn't tested, nor the mute and the two de-emphasis settings (50 / 75 µs ?). The sound goes to the audio DSP.
+- Signal quality thresholds of the search, notch filter used while a mobile data call is up, choice of the side of the local oscillator (HLSI), automatic switch to an alternative frequency.
+
+Limits: the FM has one mode at a time, so it can't receive and transmit simultaneously, and the phone makes an interference at 96.0 MHz (see below).
+
+### Antenna inputs
+
+The FM receiver of the WCN3660 can use one of two antenna inputs, selected with the command `0x4C07` (`SetAntennaType` in [qcfmminiport.dll](../libraries/qcfmminiport.md#commands), 1 parameter byte: 0 or 1, otherwise error `0x12`). `sub_8F073F8E` stores it in the bit 6 of the FM register 9.
+
+| Input | Use | On the Lumia 520 |
+|-------|-----|------------------|
+| 0 | **Headset cable** | Works: the broadcast stations are received with a headset, and disappear without it |
+| 1 | Internal antenna of the phone, to use the FM without a headset ? | Probably not connected: nothing is received, with a headset (tested on one phone) or without (two phones) |
+
+The use of the input 0 is confirmed by a test on two phones (RSSI in dBm, floor −114):
+
+| Phone | Input | Headset | Station A − 100 kHz | Station A + 100 kHz | Station B | Station C | 95.9 MHz |
+|-------|-------|---------|------|------|------|------|------|
+| 1 | 0 | Yes | −99 | −98 | −94 | −93 | −108 |
+| 1 | 0 | No | −114 | −114 | −114 | −114 | −108 |
+| 2 | 0 | Yes | −95 | −96 | −92 | −97 | −107 |
+| 2 | 0 | No | −114 | −114 | −114 | −114 | −108 |
+| 1, 2 | 1 | No | −114 | −114 | −114 | −114 | −114 |
+
+The signal at 95.9 MHz doesn't depend on the headset: it isn't a broadcast station but the edge of an **interference centred on 96.0 MHz**, very probably made by the phone itself. Scan in steps of 50 kHz, input 0, without headset (3 passes, ±1 dB):
+
+| Phone | ≤ 95.85 MHz | 95.90 | 95.95 | 96.00 | 96.05 | ≥ 96.10 MHz |
+|-------|------|------|------|------|------|------|
+| 1 | −114 | −108 | −104 | −104 | −104 | −114 |
+| 2 | −114 | −108 | −104 | −103 | −103 | −114 |
+
+96.0 MHz is exactly 5 × 19.2 MHz, so it's probably the 5th harmonic of the 19.2 MHz clock (the only one in the FM band); the source itself wasn't identified. It isn't received on the input 1. A weak station near 96.0 MHz can be masked, and this frequency must be ignored when looking for stations or for a free channel.
+
+The use of the input 1 is deduced from the similar "internal antenna" option of Qualcomm's FM software for Android (from memory, not checked); the firmware doesn't name the inputs. qcfmminiport.dll sends 0 when it's closed.
+
+- The selection is kept when the FM is disabled and enabled again. If it's left on 1, the receiver is deaf: send `0x4C07` with 0 before using it.
+- It's only for the receiver: in transmit mode `sub_8F067D20` stores the value but does nothing else with it. The transmitter should have its own output pin.
 
 ### Transmit mode
 
-`sub_8F06C386` returns the FM mode; **mode 2 is transmit**:
+`sub_8F06C386` returns the FM mode (`byte_8F1D8B90`): 0 off, 1 receive, **2 transmit**. The transmitter has its own state machine (`fm_tx_state.c`, `determineDisMode_v2` — a wrong Diaphora name — sets the state): `TX_RADIO_OFF`, `TX_IDLE`, `TX_TUNING`, `TX_TUNED`, `TX_RAW`, `TX_RT`, `TX_PS`, `TX_RT_PS`, `TX_RT_RAW`, `TX_PS_RAW`, `TX_RT_PS_RAW`.
 
-- The state machine `sub_8F072BE0` has one setup function per mode (`v & 7`). The one of mode 2, `sub_8F072398`, programs the FM core registers `0x03180000`, `0x03180004`, `0x0318000C`, `0x03190000`, and optionally starts RDS with a built-in test text: `sub_8F068890("Qualcomm FM RDS Tx Radiotext Production Test:               0000", 8, 0x1234, 65)` (RDS group type ?, PI code `0x1234`, length 65). `sub_8F068890` splits the text into the RDS group buffers.
+- `sub_8F072BE0` (no caller found, production test ?) has one setup function per mode (`v & 7`). The one of mode 2, `sub_8F072398`, programs the FM core registers `0x03180000`, `0x03180004`, `0x0318000C`, `0x03190000`, and optionally starts RDS with a built-in test text: `sub_8F068890("Qualcomm FM RDS Tx Radiotext Production Test:               0000", 8, 0x1234, 65)` (RDS group type ?, PI code `0x1234`, length 65). `sub_8F068890` splits the text into the RDS group buffers.
 - Audio: `sub_8F06FE94` → `riva_audio_fm_tx_start(0, 960, 120)` sends the mailbox command `0x300` (`riva_mailbox_send_cmd`) with the addresses `0x031A0014` and `0x031A0018`: the audio DSP is asked to stream the sound to these FM core registers. `sub_8F06FDBA` calls `riva_audio_fm_tx_stop` when the mode is 2. The receive side has `riva_audio_fm_rx_stop` the same way.
 
-So the firmware can send audio, and data through RDS: RadioText (64 characters) and the PS name (8 characters), repeated by the transmitter, about 1.2 kbit/s raw for RDS.
+So the firmware can send audio, and data through RDS: RadioText (64 characters), PS names (8 characters) and raw groups, about 1.2 kbit/s raw for RDS. With raw groups, about 6 of the 8 bytes of each group are free (11.4 groups/s), so roughly 70 bytes/s.
 
 ### Not used on the Lumia 520
 
 - [qcfmminiport.dll](../libraries/qcfmminiport.md) only implements a receiver (`MiniportFmRxDevice`) and never sends an opcode of the group `0x14`.
-- [qcfmtransport8930.sys](../drivers/qcfmtransport8930.md) forwards any packet to `APPS_FM` without checking it, so the transmit commands could be sent from user mode through `\\.\qcfmtransportdriver`. Not tested.
-- Whether the WCN3660 of the Lumia 520 has a usable FM transmit path (output, antenna: the headset cable is the receive antenna) isn't known. FM transmission is also regulated (very low power only, in the countries that allow it).
+- [qcfmtransport8930.sys](../drivers/qcfmtransport8930.md) forwards any packet to `APPS_FM` without checking it, so the transmit commands can be sent from user mode through `\\.\qcfmtransportdriver`, without any patch.
+
+### Transmit test
+
+Test of 2026-12-29 with two Lumia 520, one transmitting and the other receiving, driven by a small program that writes raw packets to `\\.\qcfmtransportdriver`. **The transmitter runs, but nothing was received by the other phone.**
+
+What works:
+- All the commands marked "Tested" above are accepted. Enable, disable, configuration, tune and tone were tested on both phones, the RDS commands (`0x5005`, `0x5006`, `0x5008`, `0x5009`) on one.
+- The WCN3660 really switches to transmit. Its registers, read with `0xFC04` (transmit values from one phone, receive values from the other):
+
+| Register | Transmit 94.5 MHz | Transmit 100.0 MHz | Receive 94.5 MHz | |
+|----------|------|------|------|-|
+| 259 | `D0` | `D0` | `EE` | Block enables ? |
+| 316 | `FF` | `FF` | `80` | Written with 255 only in transmit mode (`sub_8F06EFF0`): output power ? |
+| 371, 372 | `4B`, `12` | `4B`, `12` | `94`, `F5` | |
+| 512, 523, 528 | `01` | `01` | `00` | Set by `sub_8F072F44`, transmit only |
+| (360:359) − (362:361) | 242 | 195 | 239 | VCO counter: the oscillator runs and follows the frequency |
+
+- The RDS encoder runs at the right speed: with 8 raw groups repeated, the event `0x0E` comes every ~0.7 s; 8 × 104 bits / 0.7 s ≈ 1 190 bit/s, the RDS rate being 1 187.5 bit/s.
+
+What doesn't:
+
+| Transmitter | Receiver | Result |
+|-------------|----------|--------|
+| Tone on 94.5 MHz | 94.3–94.7 MHz, before, during and after | RSSI always −114 dBm (the noise floor) |
+| Tone on 94.5 MHz (phones swapped) | 87.5–107.9 MHz, steps of 200 kHz | Only the broadcast stations |
+| RT, PS and raw RDS groups on 100.3 MHz | 100.3 MHz, RDS enabled | RSSI −114 dBm, no RDS event |
+
+Both receivers work: they get the broadcast stations, down to −111 dBm. They must use the [antenna input](#antenna-inputs) 0.
+
+In these first tests a headset (the antenna) was plugged into each phone, but the phones and the headsets weren't close to each other. The test was repeated on 88.5 MHz (a free channel) with the phones and the headsets side by side: tone, then raw RDS groups.
+
+| Direction | Broadcast stations heard by the receiver | Result |
+|-----------|------------------------------------------|--------|
+| Phone 1 → phone 2 | 7 | Nothing: RSSI always −114 dBm within ±200 kHz, no new signal in the band (steps of 200 kHz), no RDS event |
+| Phone 2 → phone 1 | 4 | Same |
+
+Meanwhile the transmitter accepts every command and sends its `0x0E` events. So the FM transmitter can't be used to send data between two unmodified Lumia 520. The likely explanation is that the FM transmit output of the WCN3660 isn't connected on the board. This isn't proved: it would need a measurement on the pin of the chip.
+
+> [!NOTE]
+> - A pending read of `\\.\qcfmtransportdriver` can't be cancelled (see [qcfmtransport8930.sys](../drivers/qcfmtransport8930.md#smd-channel)). Before exiting, a program can send `0x5007`: its answer completes the read.
+> - FM transmission is regulated: very low power only, in the countries that allow it, and on a free frequency.
 
 ## WLAN
 
@@ -278,6 +400,59 @@ So the firmware can send audio, and data through RDS: RadioText (64 characters) 
 | `phy*.c`, `HalPhy_Api.c`, `dpd_fxdpnt_SW_PRIMA.c`, `rf*` | PHY and RF calibration (RX DC offset, IQ, TX power, DPD). `PRIMA` is the name of the WLAN core |
 | `ptt*.c` | Production test (PTT/FTM): packet generator, waveforms, NV tables, memory read/write (`pttDbgReadMemory`, `pttDbgWriteMemory`) |
 | `wlan_sec_*` | Crypto helpers (RC4, AES key wrap, MIC, HMAC) |
+
+### Debug messages
+
+The WLAN code logs with `xx_msg_v3_const_2903(file, line, module, level, format, …)` (`0x8F020B0C`). The HAL uses the wrapper `xx_msg_v3_const_1534(pMac, level, format, …)` (`0x8F08A420`, module 4; level 255 = fatal error, stops the firmware). A message goes through two filters:
+
+1. **Level mask of the module**: table `0x8F1D8530`, 5 bytes per module (mask, then the name). The message is kept if the bit `1 << level` is set. All the masks are `0x06` in the dump: only the levels 1 and 2 are kept.
+2. **DIAG runtime mask of the SSID** (`msg_mask_tbl`, checked by `msg_send_prep`): all zeros in the dump, so nothing is sent. It's set by the DIAG commands `0x7D` / `0x4B 0x12 0x61`, or by the control message 11 (`diag_ctrl_update_msg_mask`).
+
+| Module | Name | DIAG SSID |
+|--------|------|-----------|
+| 0 | MTP | 4507 |
+| 1 | BAL | 4508 |
+| 2 | SLM | 4509 |
+| 3 | PAL | 4510 |
+| 4 | HAL | 4511 |
+| 5 | SRM | 4512 |
+
+| Level | Prefix | DIAG mask bit |
+|-------|--------|---------------|
+| 1 | `F` | 0x10 |
+| 2 | `E` | 0x08 |
+| 3 | `W` | 0x04 |
+| 4 | `I` | 0x02 |
+| 5 | `IL` | 0x01 |
+
+Messages of a scan:
+
+| Function | Level | Message |
+|----------|-------|---------|
+| `halMsg_StartScan` | 4 | `StartScan (Channel = %d)` |
+| `halPhy_ChangeChannel` | 4 | `(chId %d, band %d, cbState %d) --> (chId %d, band %d cbState %d)` |
+| `halPhy_ChangeChannel` | 3 | `halPhySetChannel(channel %d, cbState %d)` |
+| `halMsg_StartScanPostSetChan` | 2 | `Start scan Rsp: Mgmt Rate Index = %d, Power = %d` |
+| `halMsg_StartScan`, `halMsg_StartScanPostSetChan` | 2 | `halPhy_ChangeChannel failed` |
+
+The messages should be readable on a PC through the TCP transport of [qcdiagrouter8930.sys](../drivers/qcdiagrouter8930.md). Not tested.
+
+### Dump commands
+
+`halMsg_DumpCommandReq` handles the message `WLAN_HAL_DUMP_COMMAND_REQ`: a command number and 4 arguments. The table `halMenuDumpTable` (`0x8F1E6A60`, 103 entries of 12 bytes) gives the number, the help text and the function. The results are logged with the level 1. Some of them:
+
+| Command | Help text |
+|---------|-----------|
+| 7 / 8 | `HAL:Read Register <address>` / `HAL:Write Register <address> <value>` |
+| 9 | `HAL:Read Memory <address> <# of dwords> <1/2/4 block>` |
+| 13 | `HAL:Enable log level <module> <level> <0/1>`: changes the level mask above, only caller of `sub_8F020BA6` |
+| 242 | `dump halPhy regs` |
+
+Some commands are stubs, for example 234 (`Tune RF Channel 1`) and 99 (`dump RSSI register values`). [qcwlan8930.sys](../drivers/qcwlan8930.md) contains `WDI_ProcessHALDumpCmdReq`, but no way to call it from user mode is known.
+
+### 5 GHz support
+
+The firmware contains the 5 GHz code: `rfInit` has [register lists](#wlan-register-lists) for the channels above 14, and the calibration cache `calTable` (`0x8F25FD24`, 736 DWORDs per band) has different non-zero values for the two bands in the dump. But the Lumia 520 has no factory TX power calibration for the 5 GHz channels and doesn't receive any 5 GHz network, see [qcwlan8930.sys](../drivers/qcwlan8930.md#5-ghz).
 
 ## Coexistence
 
@@ -342,7 +517,7 @@ Grouped from the source file names found in the strings:
 
 - The module 3 of `WCN_Main`.
 - The registers at `0x03100000` and `0x03900000`.
-- The FM transmit commands `0x5001`, `0x5007` and `0x5009`, and whether the FM transmitter works on the Lumia 520.
+- Whether the FM transmit output of the WCN3660 is connected on the board of the Lumia 520: nothing is received from it, even side by side (see [Transmit test](#transmit-test)).
 - How the WLAN window `0x03000000–0x03001FFF` reaches the WCN3660 (16-bit registers, so not the 8-bit SSBI used by Bluetooth and FM ?).
 - The meaning of most of the vendor specific HCI sub-commands, and the WLAN messages of the host driver (only the handlers are named).
 - Whether the RAM patch mechanism of the Bluetooth controller (`PFAL_SYS_writePatch` through the NVM access command) is used by the Windows driver.
