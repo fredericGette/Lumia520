@@ -139,7 +139,8 @@ C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /unsafe /platfor
 Power the phone off, then **hold the `camera` button while powering on** (black
 screen). With an unlocked bootloader this boots into SBL3 download / mass-storage
 mode: the phone enumerates as `VID_05C6&PID_9006` and exposes the whole eMMC as a
-"Qualcomm MMC Storage" disk. Confirm with `lumiatool find`.
+"Qualcomm MMC Storage" disk. Confirm with `lumiatool find`. (With a Linux PC, first
+[limit the size of the transfers and turn off the automatic mounting](../boot/sbl3.md#use-with-linux).)
 
 > [!NOTE]
 > Download mode first tries the SD-card dump. If `rdcookie.txt` and

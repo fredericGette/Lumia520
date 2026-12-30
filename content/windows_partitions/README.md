@@ -60,6 +60,17 @@ Sector size : 512 bytes
 | 0x4C7F00-0x4C7FFF |                  |                      | Empty space. |
 | 0x4C8000-0xE8FFDE | Data             | :white_check_mark:   | **Microsoft**<br>*Read-Write*<br>File system:`NTFS`<br>GUID:`EBD0A0A2-B9E5-4433-87C0-68B6B72699C7`<br>Attribute:`0x8000000000000000` |
 
+## Main and backup GPT
 
+There are two copies of the GPT: the main one at the start of the eMMC, and the backup one in its last sectors. On a Lumia 520 with an [unlocked bootloader](../unlock_bootloader/Readme.md) (eMMC of 0xE74000 sectors), both have valid checksums, but **they are different**:
 
+| Entry | Main GPT | Backup GPT |
+|------:|----------|------------|
+| 18 | `BACKUP_BS_NV`, 0x18000-0x181FF | `UEFI_BS_NV`, 0x18000-0x181FF |
+| 28 | `Data`, 0x4C8000-0xE73FDE | `Data`, 0x4C8000-0xE72FFF |
+| 30 | `UEFI_BS_NV`, 0x18200-0x183FF | Not used |
 
+The backup GPT looks like an older layout, that wasn't updated with the main one (`BACKUP_BS_NV` and the second `UEFI_BS_NV` probably come from the unlock ?). Linux only logs a warning: `GPT:partition_entry_array_crc32 values don't match`.
+
+> [!WARNING]
+> Don't let a tool like `gdisk` or GParted "repair" the main GPT with the backup one. Save both before any change.

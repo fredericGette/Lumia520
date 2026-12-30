@@ -124,7 +124,7 @@ An image older than the fuses is rejected. If the images are **newer**, `boot_ro
 
 SBL3 has its own download mode, mainly used to dump the RAM after a crash. It is entered through `sbl_dload_entry` (`0x8FF3BA90`):
 
-- **On request**: `boot_dload_check` finds the cookie `0xE47B337D`, `0xCE14091A` at `0x2A03F000` (System IMEM, which survives a warm reset). The cookie is cleared. The request is ignored if the word at `0x2A03F00C` is 1, which probably means that the UEFI handles the crash dump (see [Shared IMEM area](./sbl2.md#shared-imem-area)).
+- **On request**: `boot_dload_check` finds the cookie `0xE47B337D`, `0xCE14091A` at `0x2A03F000` (System IMEM, which survives a warm reset). The cookie is cleared, so the next reset boots normally. The request is ignored if the word at `0x2A03F00C` is 1, which probably means that the UEFI handles the crash dump (see [Shared IMEM area](./sbl2.md#shared-imem-area)).
 - **On a fatal error** in SBL3 (see [Error handling](#error-handling)).
 
 On the first entry (`dload_entry_count`), it zeroes the [download buffers](#image-layout) (`boot_ram_init` with `sbl3_dload_ram_init_data`, `0x8FF4B094`), then runs `sbl3_pre_dload_procs` (`0x8FF4B110`): `boot_init_for_dload`, `sbl3_clk_regime_apps_init`, `sbl3_clk_regime_ram_dump_init` and `boot_ram_dumps_to_sd_card`. So it first tries to dump the RAM to the microSD card, then waits for commands over USB.
@@ -247,7 +247,15 @@ In this section, the addresses of functions are the ones of the engineering vers
 
 The mass storage has no trigger of its own: it is started with the [download mode](#download-mode), which is entered in the same way in both versions. `qhsusb_fd_hdlc_init` (`0x8FF3B464`) calls `qhsusb_fd_ms_init` (`0x8FF3B8E8`), which adds a second USB interface (class `08`, subclass `06`, protocol `50`: SCSI, bulk-only) next to the DLOAD one.
 
-It exposes a single disk, named `Qualcomm` `MMC Storage`. It should be the **whole eMMC**: `/hdev/sdc1` is the first of the list of devices.
+It exposes a single disk, named `Qualcomm` `MMC Storage`: the **whole eMMC** (`/hdev/sdc1` is the first of the list of devices). Checked in [QEMU](./qemu/README.md#connect-the-phone-to-the-pc-by-usb): the size and the content are the ones of the eMMC image.
+
+| Descriptor | Value |
+|------------|-------|
+| Device | `05C6:9006`, `Qualcomm CDMA Technologies MSM`, `QHSUSB_DLOAD`, serial number `1234567890ABCDEF` (the same for all the phones ?) |
+| Interface 0 | DLOAD: class `FF`, subclass `FF`, protocol `FF`, bulk endpoints `0x81` and `0x01` |
+| Interface 20 | Mass storage: class `08`, subclass `06`, protocol `50`, bulk endpoints `0x82` and `0x02` |
+
+There are only 2 interfaces, so the number 20 is invalid. Linux logs a warning (`config 1 has an invalid interface number: 20 but max is 1`), but accepts it.
 
 `handle_scsi_command` (`0x8FF33510`) handles these SCSI commands. The other ones are acknowledged without doing anything:
 
@@ -264,6 +272,34 @@ It exposes a single disk, named `Qualcomm` `MMC Storage`. It should be the **who
 
 > [!WARNING]
 > No secure boot check or write protection was found in the read and write handlers. A wrong write from the PC can brick the phone.
+
+#### Limit of 64 KB per read
+
+**A READ of more than 64 KB breaks the mass storage until SBL3 restarts.** The data buffer (`0x8F70FAEC`) is 64 KB long, and it's followed by the status sent at the end of each command (CSW, `0x8F71FAEC`). A larger read overwrites the signature of this status with data of the disk, and SBL3 never writes it again. The data of the read itself is correct, but the PC rejects its status, and the one of all the next commands.
+
+The writes don't have this problem (checked up to 128 KB).
+
+This was found by running this SBL3 in [QEMU](./qemu/README.md), **not on a phone**.
+
+#### Use with Linux
+
+Linux reads up to 120 KB at once, so it gets I/O errors as soon as it reads the partitions. Before connecting the phone, limit the transfers to 32 KB (the setting is lost at reboot):
+
+```sh
+sudo modprobe usb-storage
+echo 05c6:9006:m | sudo tee /sys/module/usb_storage/parameters/quirks
+```
+
+> [!WARNING]
+> Linux can also **modify the phone as soon as it's connected**: a desktop mounts the FAT partitions, and trying to mount `MainOS` and `Data` was enough to write 16 MB to them. Turn off the automatic mounting first. With GNOME:
+> ```sh
+> gsettings set org.gnome.desktop.media-handling automount false
+> gsettings set org.gnome.desktop.media-handling automount-open false
+> ```
+
+#### USB reset
+
+After a USB reset of a configured phone, SBL3 enables its endpoints again but doesn't queue a new receive buffer: the mass storage doesn't answer anymore (seen in QEMU). If the disk is lost after a disconnection, restart the phone in this mode.
 
 ### Serial boot log
 

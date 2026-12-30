@@ -203,12 +203,12 @@ sudo usbip attach -r 127.0.0.1 -b 1-1
 The whole eMMC appears as a disk. What is written to it is lost at the end, like the other changes. To disconnect it, unmount its partitions, then `sudo usbip detach -p 0`.
 
 > [!WARNING]
-> The `quirks` setting (lost at reboot) limits the size of the transfers. SBL3 has a buffer of 64 KB for the reads, followed by the status it sends to the PC. A larger read overwrites this status with data of the disk: Linux, which reads up to 120 KB at once, then gets only I/O errors until SBL3 restarts. A real phone should do the same, as it runs the same code (not checked).
+> The `quirks` setting (lost at reboot) limits the size of the transfers. SBL3 has a buffer of 64 KB for the reads, followed by the status it sends to the PC. A larger read overwrites this status with data of the disk: Linux, which reads up to 120 KB at once, then gets only I/O errors until SBL3 restarts. A real phone should do the same, as it runs the same code (not checked). See [Limit of 64 KB per read](../sbl3.md#limit-of-64-kb-per-read).
 
 > [!NOTE]
-> - Linux may mount the partitions, and write to `MainOS` and `Data`, as soon as the disk appears.
+> - Linux may mount the partitions, and write to `MainOS` and `Data`, as soon as the disk appears. See [Use with Linux](../sbl3.md#use-with-linux).
 > - SBL3 can be attached only once: after a second USB reset, its mass storage doesn't answer anymore. Restart QEMU.
-> - The UEFI starts the controller but doesn't answer to the PC: the phone can't be attached at this stage.
+> - The [USB interface of NokiaBootMgrApp](../../uefi_modules/nokiabootmgrapp.md#usb-interface) doesn't work: the UEFI starts the controller, but doesn't answer to the PC, even with the `charger` option. The cause is not known, maybe the detection of the cable, which is not modelled.
 > - Only tested on Linux.
 
 ## What is emulated

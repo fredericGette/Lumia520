@@ -331,11 +331,13 @@ Timer descriptors (bytes after the 12-byte header, as dwords; format of [HalExtQ
 
 | Group, UID | +0x0C | +0x10 | +0x14 | +0x18 |
 |------------|-------|-------|-------|-------|
-| 0x1001, 1 | 2 | 9 | 0x0066FF30 (6750000: frequency of the DGT, 27 MHz / 4, `DGT_CLK_CTL` = 3) | 0x11 (GSIV 17 = PPI 1 ?) |
-| 0x1001, 2 | 1 | 1 | 0x8000 (32768: frequency of the GPT, sleep clock ?) | 0x12 (GSIV 18 = PPI 2 ?) |
-| 0x1001, 4 | 3 | 0x0E | 0 | 0x14 (GSIV 20 = PPI 4 ?) |
-| 0x1001, 5 | 3 | 0x18 | 0 | 0x15 (GSIV 21 = PPI 5 ?) |
+| 0x1001, 1 | 2 | 9 | 0x0066FF30 (6750000: frequency of the DGT, 27 MHz / 4, `DGT_CLK_CTL` = 3) | 0x11 (GSIV 17 = PPI 1) |
+| 0x1001, 2 | 1 | 1 | 0x8000 (32768: frequency of the GPT, sleep clock ?) | 0x12 (GSIV 18 = PPI 2) |
+| 0x1001, 4 | 3 | 0x0E (`WDT0_RST`) | 0 | 0x14 (GSIV 20 = PPI 4: bark of the watchdog 0) |
+| 0x1001, 5 | 3 | 0x18 (`WDT1_RST`) | 0 | 0x15 (GSIV 21 = PPI 5: bark of the watchdog 1 ?) |
 | 0x1003, 1 | 0x00200024 | 0 | 4 | 0 |
+
+The interrupts 17, 18 and 20 are the ones of the MSM8960 in Linux: `INT_DEBUG_TIMER_EXP`, `INT_GP_TIMER_EXP` and `WDT0_ACCSCSSNBARK_INT` of [`irqs-8960.h`](https://android-kvm.googlesource.com/linux/+/89f883372fa60f604d136924baf3e89ff1870e9e/arch/arm/mach-msm/include/mach/irqs-8960.h). The registers are described in [0x0200A000](../components/msm8227/01000000-03000000.md).
 
 ### Performance counters
 

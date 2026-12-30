@@ -12,6 +12,9 @@ First, [unlock the bootloader](/content/unlock_bootloader/Readme.md)
 Switch the device to mass storage mode:  
 `thor2 -mode rnd -bootmsc`
 
+> [!WARNING]
+> With a Linux PC, first [limit the size of the transfers and turn off the automatic mounting](../boot/sbl3.md#use-with-linux).
+
 Copy the content of the device using [Win32DiskImager](https://sourceforge.net/projects/win32diskimager/).  
 Select the disk corresponding to "MainOS":  
 ![](backup0.jpg)
