@@ -374,9 +374,9 @@ Inputbuffer of `IOCTL_PM_VREG_VOTE_FOR_POWER_SETTINGS` (also the Outputbuffer of
 Aggregated settings read on a Lumia 520 (PM8038):  
 | Resource | Kind | Voltage | Comment |
 |----------|------|---------|---------|
-| SMPS1 | 1 | 1.050 V | |
-| SMPS2 | 1 | 0.550 V | |
-| SMPS3, SMPS4 | 1 | 0 | |
+| SMPS1 | 1 | 1.050 V | **Wrong register**, see [below](#truncated-register-addresses) |
+| SMPS2 | 1 | 0.550 V | **Wrong register** |
+| SMPS3, SMPS4 | 1 | 0 | **Wrong register** |
 | SMPS5 | 1 | 1.050 V | |
 | SMPS6 | 1 | 0.975 V | |
 | SMPS7, SMPS8 | — | — | `STATUS_UNSUCCESSFUL` |
@@ -391,7 +391,7 @@ Aggregated settings read on a Lumia 520 (PM8038):
 | LVS1, LVS2 | 3 | — | `10-17` = 1, 1 |
 | LVS3–LVS7 | — | — | Success, but the whole structure is zero (resource id 0 too): not present |
 | MVS1, MVS2, NCP, VDDCX_CORNER, DV1–DV5 | — | — | `STATUS_UNSUCCESSFUL` |
-| CXO_BUFFERS | 5 | — | All settings 0 |
+| CXO_BUFFERS | 5 | — | All settings 0. **Wrong registers** |
 | CXO_CLOCK | 6 | — | All settings 0 |
 
 Resource ids, in the order of the `PM_VREG_RESOURCE_ID_*` string table (`.data:0x0042A170`):  
@@ -407,6 +407,22 @@ Resource ids, in the order of the `PM_VREG_RESOURCE_ID_*` string table (`.data:0
 | 49 | VDDCX_CORNER |
 | 50–54 | DV1–DV5 (discrete regulators) |
 | 55 | COUNT |
+
+#### Truncated register addresses
+
+At start-up, `MapVRegPppToIoResourceId_pmic_02` (0x4151B4) fills a table with the register addresses of each regulator (16 bits per address). But `SetSmpsHfIoResourceInfo_pmic_01` (0x415374) keeps only the low 8 bits of the addresses (`UXTB`), and `SetCxoBuffersIoResourceInfo_pmic_01` (0x415E24) contains constants without their high byte. The registers of SMPS1–SMPS4 and of the CXO buffers are above `0x0FF`, so the driver accesses other registers of the [PM8038](../components/pm8038.md#regulators):
+
+| Resource | Correct control register | Register used | What it is | Value read on the phone |
+|----------|--------------------------|---------------|------------|-------------------------|
+| SMPS1 | `0x1E0` | `0x0E0` | Control of LDO26 | 1.050 V, the voltage of LDO26 |
+| SMPS2 | `0x1D8` | `0x0D8` | Control of LDO22 | 0.550 V: the voltage code 7 of LDO22 (1.850 V) decoded as the one of an SMPS |
+| SMPS3 | `0x1D0` | `0x0D0` | Control of LDO18 | 0, LDO18 is off |
+| SMPS4 | `0x1E8` | `0x0E8` | Revision of the PMIC (`REG_HWREV_2`, `0x09`) | 0, bit 7 (enable) is 0 |
+| CXO_BUFFERS | `0x116–0x11A` | `0x016–0x01A` | ? | 0 |
+
+The values read on the phone match this explanation, so the voltages of SMPS1–SMPS4 in the table above aren't the real ones.
+
+The write path (`pm_vreg_config_smps_01`, 0x41B89C) uses the same table: a vote for SMPS1 or SMPS2 would change LDO26 or LDO22. No such vote is known: [qcpep8930.sys](./qcpep8930.md#pmic-requests) only votes here for LDO16, LDO19, LDO26 and LDO27, the other regulators go through the RPM. `pm_vreg_config_cxo_buffers_01` writes nothing. SMPS5, SMPS6, the LDOs, the LVS and `CXO_CLOCK` aren't affected.
 
 ---
 

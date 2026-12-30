@@ -75,7 +75,42 @@ Dynamic items allocated by [qcsmsm8930.sys](./qcsmsm8930.md#shared-memory) with 
 | 333 (0x14D) SMEM_SMSM_CPU_INTR_MASK | 4 × entries × hosts | Interrupt masks of the SMSM entries |
 | 419 (0x1A3) SMEM_SMSM_SIZE_INFO | 16 | Number of SMSM hosts and entries (0 = defaults: 5 hosts, 8 entries) |
 
-qcsmsm8930.sys also calls `smem_version_set(109 (0x6D), 1, 0xFFFFFFFF)` (SMSM version ?), and [qcsmd8930.sys](./qcsmd8930.md#initialisation) calls `smem_version_set(SMEM_VERSION_SMD 0x6B, 0x00020000, 0xFFFFFFFF)`.
+qcsmsm8930.sys also calls `smem_version_set(109 (0x6D), 1, 0xFFFFFFFF)` (`SMEM_VERSION_SMSM`), and [qcsmd8930.sys](./qcsmd8930.md#initialisation) calls `smem_version_set(SMEM_VERSION_SMD 0x6B, 0x00020000, 0xFFFFFFFF)`.
+
+#### Item numbers
+
+Main items, from the Qualcomm boot sources of the later MSM8909. The items named elsewhere in these pages have the same numbers, the other ones were not checked on the phone. The items used by a driver or by a boot stage have a link.
+
+| Item | Name |
+|-----:|------|
+| 0–8 | Fixed buffers, see the table above |
+| 9, 10 | `SMEM_AARM_PARTITION_TABLE`, `SMEM_AARM_BAD_BLOCK_TABLE` |
+| 13 | `SMEM_CHANNEL_ALLOC_TBL` |
+| 14–77 | `SMEM_SMD_BASE_ID`: one per SMD channel (64) |
+| 78, 79 | `SMEM_SMEM_LOG_IDX`, `SMEM_SMEM_LOG_EVENTS` |
+| 85 | `SMEM_SMSM_SHARED_STATE` ([qcsmsm8930.sys](./qcsmsm8930.md#shared-memory)) |
+| 107–131 | `SMEM_VERSION_*`: 107 SMD, 108 SMD bridge, 109 SMSM |
+| 134–136 | `SMEM_ID_VENDOR0`–`SMEM_ID_VENDOR2` |
+| 137 | `SMEM_HW_SW_BUILD_ID` |
+| 330 | `SMEM_I2C_MUTEX` |
+| 331 | `SMEM_SCLK_CONVERSION` |
+| 333 | `SMEM_SMSM_CPU_INTR_MASK` ([qcsmsm8930.sys](./qcsmsm8930.md#shared-memory)) |
+| 338–401 | `SMEM_SMD_FIFO_BASE_ID`: one per SMD channel (64) |
+| 402 | `SMEM_USABLE_RAM_PARTITION_TABLE` ([SBL3](../boot/sbl3.md)) |
+| 403 | `SMEM_POWER_ON_STATUS_INFO` ([SBL3](../boot/sbl3.md)) |
+| 404 | `SMEM_DAL_AREA` |
+| 405–407 | `SMEM_SMEM_LOG_POWER_IDX`, `_WRAP`, `_EVENTS` |
+| 408, 409 | `SMEM_ERR_CRASH_LOG`, `SMEM_ERR_F3_TRACE_LOG` |
+| 411 | `SMEM_SMD_FEATURE_SET` |
+| 413 | `SMEM_SEFS_INFO` |
+| 416 | `SMEM_MODEM_SW_BUILD_ID` |
+| 417 | `SMEM_SMEM_LOG_MPROC_WRAP` |
+| 419 | `SMEM_SMSM_SIZE_INFO` ([qcsmsm8930.sys](./qcsmsm8930.md#shared-memory)) |
+| 420 | `SMEM_SMD_LOOPBACK_REGISTER` |
+| 421–425 | `SMEM_SSR_REASON_*0`: crash reason of MSS ([qcamss8930.sys](./qcamss8930.md)), WCNSS, LPASS ([qcadsp8930.sys](./qcadsp8930.md)), DSPS, VCODEC |
+| 426 | `SMEM_VOICE` |
+
+The items 427 and above were probably added for later chips.
 
 ### Function table
 

@@ -54,8 +54,8 @@ QuRT maps these physical ranges at the same virtual address (from the [boot log]
 | Address | Size | Use |
 |---------|------|-----|
 | `0x00108000` | `0x6000` | RPM message RAM |
-| `0x00200000`, `0x00700000`, `0x00802000` | `0x1000` each | ? |
-| `0x00903000` | `0x1000` | Clock controller ? |
+| `0x00200000`, `0x00700000`, `0x00802000` | `0x1000` each | MPM (`MPM_*`), QFPROM raw fuses (`QFPROM_RAW_*`), TLMM (with `HW_REVISION_NUMBER` at `0x00802054`) |
+| `0x00903000` | `0x1000` | Clock controller (`MARM_CLK_BRANCH_ENA_VOTE`…), TSENS registers |
 | `0x01200000` | `0x1000` | Hardware mutexes (`0x01200604`) |
 | `0x031A0000` | `0x1000` | FM audio of the WCNSS (pool `riva_fm_reg_pool`) |
 | `0x03200000` | `0x1000` | WCNSS control, `0x03200A08` used by `AFERivaIpc.cpp` |
@@ -63,7 +63,7 @@ QuRT maps these physical ranges at the same virtual address (from the [boot log]
 | `0x04A00000` | `0x1000` | HDMI audio (`AFEDalDeviceDriver.cpp`) |
 | `0x12800000` | `0x1000` | ? |
 | `0x28000000` | `0x1000` | LPASS clock control |
-| `0x28008000` | `0x1000` | ? |
+| `0x28008000` | `0x1000` | LPASS control and status (`LPASS_CSR_GP_CTL`, `AHBI_CFG`, `DML_CTL`…) |
 | `0x28009000` | `0x1000` | Audio timer: AV timer (`0x28009000`), Bluetooth / FM audio synchronisation (`0x28009400`) |
 | `0x28080000` | `0x8000` | SLIMbus controller and its BAM (`0x28084000`) |
 | `0x28100000` | `0x10000` | Audio interface (I²S / PCM ports and their DMA) |
@@ -71,8 +71,8 @@ QuRT maps these physical ranges at the same virtual address (from the [boot log]
 | `0x28800000` | `0x1000` | QDSP6SS (control of the DSP core). `0x28800010` is the `STOP` register written by [qcadsp8930.sys](../drivers/qcadsp8930.md) |
 | `0x28880000` | `0x4000` | Watchdog (`0x28882000–0x28882024`) |
 | `0x28885000` | `0x1000` | IPC interrupts to the other processors (SMD, SMSM, WCNSS) |
-| `0x28887000` | `0x1000` | Used for the CPU voltage low power mode |
-| `0x2888C000` | `0x4000` | Voltage scaling (AVS) ? |
+| `0x28887000` | `0x1000` | Used for the CPU voltage low power mode (`LPASS_QDSP6SS_SLPC_CFG`, `LPASS_QDSP6SS_PD_HS_START`…) |
+| `0x2888C000` | `0x4000` | TCXO counter (`LPASS_QDSP6SS_TCXO_COUNT_VAL`, `LPASS_QDSP6SS_TCXO_COUNTER_ENABLE`). Used for the voltage scaling (AVS) ? |
 | `0x28890000` | `0x10000` | Interrupt configuration (pool `sirc_reg_pool`) |
 | `0x288A0000` | `0x1000` | ? |
 | `0x288B0000` | `0x1000` | SPM / SAW (power state machine) |

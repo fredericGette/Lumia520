@@ -117,18 +117,18 @@ The Lumia 520 [doesn't have](../windows_partitions/README.md) the first partitio
 
 | Parameter | Value in the built-in table |
 |-----------|-------|
-| Platform id (block 0) | `02 03 01 00 00` |
-| SDRAM type | 2 (LPDDR2 ?) |
+| Platform id (block 0) | `02 03 01 00 00`: format version 2, platform type 3 (`FLUID`, a Qualcomm reference device), hardware version 1.0, subtype 0 |
+| SDRAM type | 2 (LPDDR2) |
 | Chip select 0 | 14 row bits, 10 column bits, 8 banks, 32-bit bus: **512 MB** |
 | Chip select 1 | Not used |
 
-The 512 MB match the memory of the Lumia 520.
+The 512 MB match the memory of the Lumia 520. The platform type is not a Nokia one, so this block is probably the unchanged Qualcomm default. The meaning of the platform id and of the SDRAM types comes from the Qualcomm boot sources of the later MSM8909.
 
 ### Initialisation
 
 `sbl2_hw_init_secondary` configures the SDRAM controller (`ddr_initialize_device`, `0x2E00ABC0`, frequency parameter `400000`, probably 400 MHz in kHz). The image also contains read/write, self refresh and deep power down tests of the SDRAM (`"Testing DDR …"`), but they are disabled.
 
-SBL2 can also store training data in a partition with the type GUID `20A0C19C-286A-42FA-9CE7-F64C3226A794`. This is only done for the SDRAM type 4, and the Lumia 520 doesn't have this partition.
+SBL2 can also store training data in a partition with the type GUID `20A0C19C-286A-42FA-9CE7-F64C3226A794`. This is only done for the SDRAM type 4 (PC DDR3), and the Lumia 520 doesn't have this partition.
 
 ## Image authentication
 
@@ -139,7 +139,19 @@ SBL2 can also store training data in a partition with the type GUID `20A0C19C-28
 `boot_dload_is_dload_mode_set` (`0x2E008180`) detects the cookie `0xE47B337D`, `0xCE14091A` at `0x2A03F000`, which requests the [download mode of SBL3](./sbl3.md#download-mode) to dump the RAM. SBL2 doesn't clear it. If secure boot is **disabled**, SBL2 also preserves the state of the phone:
 
 - The RPM firmware is neither loaded nor started (`rpm_load_cancel`), which keeps the content of its memory.
-- The content of the L2 cache is copied to the SDRAM, at the address found at `0x2A03F014` (`boot_dump_l2_cache`).
+- The content of the L2 cache is copied to the SDRAM, at the address found at `0x2A03F014` (`boot_dump_l2_cache`, see [Shared IMEM area](#shared-imem-area)).
+
+### Shared IMEM area
+
+The names come from the Qualcomm boot sources of the later MSM8909, where the order of the fields is different. They were matched by what the code does with each word, so they are **not confirmed**:
+
+| Address | Probable name | Usage |
+|---------|---------------|-------|
+| `0x2A03F000`, `0x2A03F004` | Download mode cookie | `0xE47B337D`, `0xCE14091A` |
+| `0x2A03F008` | `shared_imem_magic` | `0xC1F8DB40` when the area is initialised |
+| `0x2A03F00C` | `uefi_ram_dump_magic` | 1 = the UEFI handles the crash dump: SBL3 [ignores the download mode request](./sbl3.md#download-mode) and continues to boot |
+| `0x2A03F010` | `etb_buf_addr` | Address of the trace buffer dump, set by the OS. Also used by a debug script which measures the boot time: SBL3 [loops forever](./sbl3.md#exit-procedures-0x8ff4b0f0) if it contains a magic (`0xD1C2B3A3` in the sources) |
+| `0x2A03F014` | `l2_cache_dump_buff_ptr` | Where to copy the L2 cache |
 
 ## Error handling
 

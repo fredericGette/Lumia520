@@ -4,6 +4,8 @@ The *programmer* (also called the *flash loader* or, in [WPInternals](https://gi
 
 The image documented here is `FAST8930_FAME_ROW.elf` (the `FAST8930_FAME_ROW.hex` / `.bin` used by [wpi](https://github.com/fredericGette/wpi), rebased for analysis). `FAST8930` is the Qualcomm platform name of the MSM8930 family (the Lumia 520 uses the MSM8227), `FAME` the Nokia product line and `ROW` = *Rest Of World*.
 
+The names of the commands and of the partition types come from the sources of this programmer (`emmcbld`), which are still present in the Qualcomm boot sources of the later MSM8909. That version is more recent, so the behaviour described here was checked in the image.
+
 ## Role in the unlock flow
 
 The programmer is step 2 of the procedure described in the [bootloader unlock](../unlock_bootloader/Readme.md) and [developer device](../developer_device/README.md) pages. The host ([wpi](https://github.com/fredericGette/wpi), based on WPInternals 2.9) drives it like this:
@@ -104,14 +106,14 @@ Besides command responses, the programmer emits two auxiliary frame types:
 | `0x03` | `sub_2A000FCC` | `0x0D` | READ_REQ — `"Feature not compiled in"` (reads are not supported). |
 | `0x05` | `sub_2A001378` | `0x0D` | SIMPLE_WRITE_REQ — `"Simple write not allowed"`. |
 | `0x07` | `sub_2A001394` | `0x08` | **STREAM_WRITE_REQ**. Writes a block to the eMMC at a byte offset (little‑endian, 4 bytes) + data. The response echoes the offset. This is the command used to flash every partition. |
-| `0x09` | `sub_2A001568` | `0x0A` | No‑op / echo: returns the payload unchanged. |
+| `0x09` | `sub_2A001568` | `0x0A` | **SYNC_REQ**. No‑op / echo: returns the payload unchanged. |
 | `0x0B` | `sub_2A00130C` | `0x0C` | **RESET_REQ**. Only when no partition is open, otherwise `"Cannot reset before close"` (error 15). Flushes, then forces a reset (`sub_2A000860`, `0x1A400030`). |
 | `0x11` | `sub_2A0015B8` | `0x12` | POWER_OFF — `"Power off not supported"` (error 21). |
 | `0x13` | `sub_2A0015EC` | `0x14` | **OPEN_REQ** (single mode). `"Already opened…"` / `"Open failed"` on error. |
 | `0x15` | `sub_2A00166C` | `0x16` | **CLOSE_REQ**. Flushes the last partial write. `"Cannot close when not previously opened"` / `"Close failed"`. |
 | `0x17` | `sub_2A0016D8` | `0x18` | **SECURITY_REQ**. Sets the security mode. |
-| `0x19` | `sub_2A001728` | `0x1A` | Returns `{0x1A, 0x01}` (ECC / state query ?). |
-| `0x1B` | `sub_2A001760` | `0x1C` | **OPEN_MULTI_REQ**. Opens a numbered area by partition‑type byte ([below](#partition-selection)). Needs a security mode and partition table first, otherwise error 15. |
+| `0x19` | `sub_2A001728` | `0x1A` | **PARTITION_TABLE_REQ**. In the sources: an override byte, then a partition table of 512 bytes at most. Here it's a stub: the request is ignored and the answer is always `{0x1A, 0x01}` (status 1 = the table differs, 0 would be accepted). |
+| `0x1B` | `sub_2A001760` | `0x1C` | **OPEN_MULTI_REQ**. Opens a numbered area by partition‑type byte ([below](#partition-selection)). Needs a security mode (`0x17`) first, otherwise error 15. It also checks that a partition table was received, but this flag is already set in the image (`0x2A011948`), so `0x19` isn't needed. |
 | `0x1D` | `sub_2A0014E8` | `0x0D` | ERASE_REQ — `"Erase not supported"` (error 1). |
 | `0x23` | `sub_2A000FE8` | `0x24` | **GPP / partition‑info** command ([below](#gpp-info-command-0x23)). |
 
@@ -131,17 +133,19 @@ The HELLO response advertises `eMMC` as the flash device plus a write window com
 | Type byte | eMMC area |
 |----------:|-----------|
 | `0x21` (33, EMMCUSER) / `0x05` | User area, byte/LBA addressed (what [wpi](https://github.com/fredericGette/wpi) uses) |
-| `0x04` / `0x10` / `0x22` | GPP / user‑partition variants |
-| `0x11` | Boot partitions (tries boot1/boot2/… handles) |
-| `0x23`,`0x25`,`0x26`,`0x27`,`0x28` | GPP1…GPP4 / boot‑partition handles |
+| `0x22` / `0x04` / `0x10` | Boot partition 1 |
+| `0x23` | Boot partition 2 |
+| `0x25`, `0x26`, `0x27`, `0x28` | GPP1, GPP2, GPP3, GPP4 |
+| `0x11` | User area, from the start of the first FAT partition found in the MBR (`sub_2A005800`, MBR types `0x0B`, then `0x0C`, then `0x0E`). Error 7 if there is none |
+| `0x02`, `0x03`, `0x06`, `0x09`–`0x0F`, `0x12`, `0x13` | None: accepted, but the writes do nothing and **still report a success** |
 
-Unknown types return error 7.
+The other types return error 7, including `0x24` (RPMB in the sources). The last group is made of the image types of the older NAND phones (modem, applications, DSP…).
 
 ### GPP / info command (`0x23`)
 
 `sub_2A000FE8` validates a fixed 38‑byte frame, a magic word `0xDEAD` and a CRC‑16 over `0x118` bytes, then runs a sub‑command (byte at offset 7):
 
-- **1** — `"Feature not compiled in"`.
+- **1** — *create the GPP partitions* (4 sizes), not compiled in this image: `"Feature not compiled in"`.
 - **2** — *set active boot partition* (`sub_2A005E2C`, MMC `SWITCH` of the boot‑partition‑enable field). `"Set active boot partition successfully"` / `… failed`.
 - **3** — *zero‑out* a sector range (start + count), 15 360 bytes at a time (`sub_2A005EBC`). Logs `"zeroout start … len …"`, `"Zeroed out successfully"` / `"Zeroing out failed"`.
 
@@ -161,7 +165,7 @@ The command handlers do very little length validation — consistent with the lo
   sub_2A0008E8(off_2A000EA4 + 1, frame + 7, v2); // memcpy, unchecked
   ```
 
-  A frame larger than ~2049 bytes therefore overruns the reply buffer into the adjacent 2 KB scratch buffer at `0x2A0218F4`. That buffer belongs to an optional frame‑filter mechanism in the dispatcher (`sub_2A001964`): before the normal command table, each frame is offered to up to four callbacks (table at `0x2A015CA4`) that may answer it using this buffer, whose reply is then copied down into the reply buffer. In this image the four slots are all `NULL` (zeroed by `main` and never registered), so the filters never run and the buffer is idle — which is why the overflow lands there harmlessly in practice. The other small responders that build into the reply buffer share the lack of a check; only `HELLO` validates it.
+  A frame larger than ~2049 bytes therefore overruns the reply buffer into the adjacent 2 KB scratch buffer at `0x2A0218F4`. That buffer belongs to an optional frame‑filter mechanism in the dispatcher (`sub_2A001964`): before the normal command table, each frame is offered to up to four callbacks (table at `0x2A015CA4`) that may answer it using this buffer, whose reply is then copied down into the reply buffer. In the sources, these are extension hooks, to add commands to the programmer without changing its USB code. In this image the four slots are all `NULL` (zeroed by `main` and never registered), so the filters never run and the buffer is idle — which is why the overflow lands there harmlessly in practice. The other small responders that build into the reply buffer share the lack of a check; only `HELLO` validates it.
 
 ## eMMC write path and bounds check
 

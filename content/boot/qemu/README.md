@@ -1,0 +1,165 @@
+# Run the boot chain in QEMU
+
+This page explains how to run the **real boot images of a Lumia 520** on a PC, from the first instruction of the Boot ROM to the loading of the Windows kernel, with [QEMU](https://www.qemu.org/). There is nothing to patch in the images: they are read from a dump of the eMMC, checked and started by each other, as on the phone.
+
+It's useful to follow the boot step by step in a debugger, to see which registers a stage uses, or to try a modified image without risking the phone.
+
+![Nokia logo displayed by the emulated phone](./nokia-logo.png)
+
+QEMU doesn't know the MSM8227 / MSM8930. The [patch](./tools/lumia520-qemu-11.2.0.patch) adds a `lumia520` machine with two processors on one bus:
+
+| CPU | Runs |
+|-----|------|
+| `msm-arm7` | [PBL](../pbl.md), [SBL1](../sbl1.md), then the [RPM firmware](../rpm.md) |
+| `krait` (a Cortex-A15 with the registers specific to the Krait) | [SBL2](../sbl2.md), [TZ](../tz.md), [SBL3](../sbl3.md), [UEFI](../uefi.md), Windows boot manager |
+
+## How far it goes
+
+| Stage of `run.py` | What runs | Reached after (4-core PC) |
+|-------------------|-----------|--------------------------:|
+| `sbl1`, `sbl2`, `tz`, `rpm`, `sbl3` | The bootloaders, TrustZone and the RPM firmware | 1 to 2 s |
+| `uefi` | UEFI drivers, then [NokiaBootMgrApp](../../uefi_modules/nokiabootmgrapp.md) | 2 s |
+| `bootmgr` | `bootarm.efi`, then [mobilestartup.efi](../../uefi_modules/mobilestartup.md), which checks the battery | 20 s |
+| `windows` | The kernel and the boot drivers are loaded from MainOS | 40 s |
+
+It stops there: [`MpParkDxe`](../uefi.md#second-krait-core), a UEFI driver, starts the **second Krait core** and waits for it. The emulated board has only one. **Windows itself doesn't start.**
+
+## Prerequisites
+
+- A Windows PC with [Git for Windows](https://gitforwindows.org/) (the commands below are for **Git Bash**) and Python 3.
+- About 4 GB of free disk space, plus the size of the eMMC image.
+- `PBL.BIN`: the 128 KiB of the Boot ROM, see [Dump the Boot ROM](../../boot_rom_dump/README.md).
+- `eMMC.img`: a raw image of the **whole eMMC** (with its GPT), read in [mass storage mode](../sbl3.md#mass-storage-mode) with a tool like [Win32DiskImager](https://sourceforge.net/projects/win32diskimager/).
+
+> [!NOTE]
+> Tested with one eMMC image only, from an [unlocked](../../unlock_bootloader/Readme.md) Lumia 520 with the [engineering SBL3](../sbl3.md#engineering-version). On such a phone, a modified SBL2 is accepted.
+
+> [!WARNING]
+> An eMMC image contains personal data and the identifiers of the phone. Don't publish it.
+
+## Build QEMU
+
+Everything stays in one folder, nothing is installed in Windows. Copy the content of [tools](./tools) to a new folder with a short path without spaces, and open Git Bash in it.
+
+1. Download and extract the compiler ([MSYS2](https://www.msys2.org/)) and the source code of QEMU 11.2.0. Some folders that aren't needed are skipped (symbolic links in them can't be created by Git Bash):
+
+```sh
+mkdir -p toolchain src
+curl -fLO https://github.com/msys2/msys2-installer/releases/download/nightly-x86_64/msys2-base-x86_64-latest.tar.xz
+curl -fLO https://download.qemu.org/qemu-11.2.0.tar.xz
+tar xJf msys2-base-x86_64-latest.tar.xz -C toolchain
+tar xJf qemu-11.2.0.tar.xz -C src --strip-components=1 \
+    --exclude='*/roms/*' --exclude='*/tests/lcitool*' --exclude='*/.gemini' --exclude='*/.claude'
+```
+
+2. Install the compiler and the libraries in this local copy of MSYS2 (the first command only initialises it):
+
+```sh
+export MSYSTEM=UCRT64 CHERE_INVOKING=1 MSYS2_PATH_TYPE=strict
+toolchain/msys64/usr/bin/bash.exe -lc true
+toolchain/msys64/usr/bin/bash.exe -lc 'P=mingw-w64-ucrt-x86_64
+  pacman -Sy --noconfirm --needed $P-gcc $P-glib2 $P-pkgconf $P-ninja $P-dtc $P-gdb-multiarch \
+         $P-python $P-python-setuptools $P-python-pip make diffutils patch'
+```
+
+3. Apply the patch and build `build/qemu-system-arm.exe`:
+
+```sh
+patch -d src -p1 --binary < lumia520-qemu-11.2.0.patch
+bash build.sh
+```
+
+The first build takes about 20 minutes on a 4-core PC. `build.sh` configures QEMU the first time only. After a change in `src`, run it again: only the changed files are compiled.
+
+## Run
+
+```sh
+python run.py PBL.BIN eMMC.img
+```
+
+The eMMC image is **never modified**: what the phone writes goes to a temporary file, lost at the end. The changes made during a run (UEFI variables, charge log…) are therefore forgotten.
+
+`run.py` prints the boot logs, compares the loaded images with the ones of the eMMC, and lists the stages reached. The exit code is 0 if the stage given by `--until` was reached.
+
+| Option | Role |
+|--------|------|
+| `--until STAGE` | Stops at this stage (default `windows`) |
+| `--seconds N` | Time limit (default 120) |
+| `--keep` | Runs until the time limit, even once the stage is reached |
+| `--screenshot FILE.png` | Saves the screen of the phone at the end |
+| `--machine OPTIONS` | [Options of the machine](#machine-options), separated by commas |
+| `--log-regs` | Prints the first access to each register without a model, with the address of the code |
+| `--peek ADDRESS:SIZE` | Shows some physical memory at the end |
+| `--gdb` | Waits for a [debugger](#debug-with-gdb) |
+| `--icount` | One thread, time counted in instructions: slower but repeatable (tested up to `uefi`) |
+| `-- …` | Other options, given to QEMU |
+
+### Machine options
+
+| Option | Default | Role |
+|--------|---------|------|
+| `secure` | `on` | Secure boot fuses blown, with the root key hash of Nokia. `off`: as if the phone had never been locked |
+| `battery` | 4000 | Battery voltage in mV, 0 = no battery |
+| `charger` | 0 | Charger detected by the PMIC, 0 = none |
+| `boot-option` | 3 | [Boot option](../pbl.md#boot-options) in the fuses. 3 boots from the eMMC; the real value on a Lumia 520 is not known |
+
+For example, `--machine battery=3300` shows the reaction of [SBL1](../sbl1.md) to a weak battery: it powers the phone off.
+
+## Debug with GDB
+
+```sh
+python run.py PBL.BIN eMMC.img --gdb --seconds 3600
+```
+
+The phone is stopped before its first instruction. In another Git Bash, start `toolchain/msys64/ucrt64/bin/gdb-multiarch.exe` (add its folder to the `PATH`). Each CPU is an _inferior_: 1 = Krait, 2 = ARM7. This stops at the first instruction of SBL1:
+
+```
+set architecture armv7
+target extended-remote 127.0.0.1:1234
+add-inferior
+inferior 2
+attach 2
+set schedule-multiple on
+hbreak *0x2a000000
+continue
+```
+
+The addresses are the ones of the pages of the [boot stages](../README.md#bootloader-stages).
+
+> [!TIP]
+> Several stages use the same addresses one after the other (SBL1 then TZ at `0x2A000000`). To debug TZ or the UEFI, first stop at the start of the wanted stage, then set the other breakpoints.
+
+## What is emulated
+
+All the registers are in `src/hw/arm/lumia520.c`. A register without a model returns the last value written, 0 at first: that's enough for most of the clock and pin settings.
+
+| Block | Model |
+|-------|-------|
+| eMMC (SDC1) | Reads and writes, through the FIFO or the DMA (BAM). RPMB partition |
+| Crypto engines | SHA-1, SHA-256, AES ECB/CBC/CTR, through the registers or the data mover (ADM) |
+| PMIC (PM8038) | Registers, battery and charger detection, ADC, battery gauge |
+| Timers | ARM7, Krait and TZ timers, slow clock |
+| Display | Answers of the panel (DSI) only. The screen is the memory at `0x80400000` (480 × 800, 32 bits) |
+| USB | A controller without cable |
+| Others | Interrupt controller, serial port (output), random number generator, frequency meter |
+
+### Differences with a phone
+
+- Made-up values: hardware AES key (zeroes), most of the fuses, registers of the PMIC at power-on, manufacturer of the SDRAM, number of BAM pipes, EXT_CSD of the eMMC (except its size).
+- PLL locks, SDRAM calibration and similar status bits are always "done". The watchdog of the ARM7 never expires.
+- The RPMB partition is blank, without a key, at each start: an eMMC image doesn't include it.
+- The panel always answers with the ID `E3 85 C0`, the one [read on a Lumia 520](../../drivers/oempanel.md).
+- The battery ID (730 mV) and the thermistor (20 to 25 °C) are values accepted by the drivers.
+- The times in the boot logs aren't those of a phone.
+
+## Files
+
+- [lumia520-qemu-11.2.0.patch](./tools/lumia520-qemu-11.2.0.patch) — all the changes to QEMU 11.2.0.
+- [build.sh](./tools/build.sh) — configures and builds QEMU.
+- [run.py](./tools/run.py) — boots the phone and reports the stages reached.
+
+## See also
+
+- [Boot](../README.md)
+- [Physical Memory Mapping](../../memory/README.md)
+- [Dump the Boot ROM (PBL)](../../boot_rom_dump/README.md)

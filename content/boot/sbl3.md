@@ -62,7 +62,7 @@ The list is `load_appsbl_pre_procs`:
 |----------|------|
 | `sub_8FF286C0` | Select the partitions to load: type GUIDs of `UEFI` and `SSD`. A Nokia addition: the MSM8960 list doesn't have it |
 | `boot_cache_mmu_re_enable` | Enable the caches and the MMU |
-| `boot_cache_set_memory_barrier` (`0x8FF25D9C`) | Allocate SMEM item 8 and use it as the memory barrier location |
+| `boot_cache_set_memory_barrier` (`0x8FF25D9C`) | Allocate SMEM item 8 (`SMEM_MEMORY_BARRIER_LOCATION`) and use it as the memory barrier location |
 | `boot_smem_debug_init` | SMEM debug initialisation |
 | `sbl3_hw_init` (`0x8FF3B3E4`) | Initialise the DAL (Qualcomm driver framework) |
 | `sbl3_init_modules` (`0x8FF3B61C`) | Register the authentication, download and hash modules |
@@ -72,10 +72,10 @@ The list is `load_appsbl_pre_procs`:
 | `sbl3_hw_init_secondary` (`0x8FF3B470`) | Clocks and PMIC |
 | `sub_8FF28BCC` | PMIC configuration (details unknown). A Nokia addition |
 | `sub_8FF40A68` | [Vibration](#vibration-at-start-up). A Nokia addition |
-| `boot_smem_store_pon_status` (`0x8FF288E8`) | Save the power-on reason of the PMIC in SMEM item 403 |
+| `boot_smem_store_pon_status` (`0x8FF288E8`) | Save the power-on reason of the PMIC in SMEM item 403 (`SMEM_POWER_ON_STATUS_INFO`) |
 | `sbl3_hw_platform` (`0x8FF3B5A4`) | Pass the configuration data block to the platform information driver |
 | `boot_share_flash_data` | Does nothing (empty function) |
-| `boot_populate_ram_partition_table` (`0x8FF279DC`) | Write the RAM partition table in SMEM item 402 |
+| `boot_populate_ram_partition_table` (`0x8FF279DC`) | Write the RAM partition table in SMEM item 402 (`SMEM_USABLE_RAM_PARTITION_TABLE`) |
 | `boot_load_ssd_partition` (`0x8FF274D4`) | Read the first `0x2000` bytes of the `SSD` partition to `0x8F702000` |
 
 The MSM8960 list also stores the battery, key and DDR information in SMEM (`boot_smem_store_battinfo`, `sbl3_boot_checkkey`, `boot_smem_store_keyinfo`, `boot_smem_store_ddrinfo`). These procedures aren't in the Lumia 520 image.
@@ -86,13 +86,13 @@ The list is `load_appsbl_post_procs`. It runs once the UEFI is loaded and authen
 
 | Function | Role |
 |----------|------|
-| `boot_smem_init_0` (`0x8FF3B354`, misnamed: the MSM8960 symbols give it this name too) | `"sbl3_efs_handle_cookies"`: process the cookies of three modem partitions (type GUIDs `57B90A16-…`, `5CB43A64-…`, `EF506FD9-…`). None of them is in the [partition table](../windows_partitions/README.md) of the Lumia 520 |
+| `boot_smem_init_0` (`0x8FF3B354`, misnamed: the MSM8960 symbols give it this name too) | `"sbl3_efs_handle_cookies"`: process the "FS cookie" (FSC) partitions of the modem file system: `57B90A16-…` (standalone modem), `5CB43A64-…` (Fusion, a separate modem chip) and `EF506FD9-…` (second Fusion modem). None of them is in the [partition table](../windows_partitions/README.md) of the Lumia 520 |
 | `sbl3_wait_rpm_boot` (`0x8FF3B974`) | Does nothing but log: the wait function is empty |
 | `sbl3_rollback_version_update` (`0x8FF3B8A4`) | See [Anti-rollback](#anti-rollback) |
 | `sbl3_hw_deinit` (`0x8FF3B3B4`) | Only checks its parameter |
 | `sbl3_qfprom_test` (`0x8FF3B7A0`) | Fuse (QFPROM) test (`boot_qfprom_test`, `0x8FF27F10`), disabled in this image |
 | `sbl3_signal_tz_sbl_done` (`0x8FF3B958`) | [TrustZone](./tz.md) call `0x403002` = `tzbsp_milestone_set`: tells TrustZone that the SBL stages are done |
-| `sbl3_boot_logger_deinit` (`0x8FF3B26C`) | Close the boot log (`"SBL3, End"`). Loops forever if the word at `0x2A03F010` contains a debug magic |
+| `sbl3_boot_logger_deinit` (`0x8FF3B26C`) | Close the boot log (`"SBL3, End"`). Loops forever if the word at `0x2A03F010` contains a debug magic (used to measure the boot time, see [Shared IMEM area](./sbl2.md#shared-imem-area)) |
 
 ### Jump to the UEFI
 
@@ -124,7 +124,7 @@ An image older than the fuses is rejected. If the images are **newer**, `boot_ro
 
 SBL3 has its own download mode, mainly used to dump the RAM after a crash. It is entered through `sbl_dload_entry` (`0x8FF3BA90`):
 
-- **On request**: `boot_dload_check` finds the cookie `0xE47B337D`, `0xCE14091A` at `0x2A03F000` (System IMEM, which survives a warm reset). The cookie is cleared. The request is ignored if the word at `0x2A03F00C` is 1.
+- **On request**: `boot_dload_check` finds the cookie `0xE47B337D`, `0xCE14091A` at `0x2A03F000` (System IMEM, which survives a warm reset). The cookie is cleared. The request is ignored if the word at `0x2A03F00C` is 1, which probably means that the UEFI handles the crash dump (see [Shared IMEM area](./sbl2.md#shared-imem-area)).
 - **On a fatal error** in SBL3 (see [Error handling](#error-handling)).
 
 On the first entry (`dload_entry_count`), it zeroes the [download buffers](#image-layout) (`boot_ram_init` with `sbl3_dload_ram_init_data`, `0x8FF4B094`), then runs `sbl3_pre_dload_procs` (`0x8FF4B110`): `boot_init_for_dload`, `sbl3_clk_regime_apps_init`, `sbl3_clk_regime_ram_dump_init` and `boot_ram_dumps_to_sd_card`. So it first tries to dump the RAM to the microSD card, then waits for commands over USB.

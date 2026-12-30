@@ -35,7 +35,7 @@ It communicates with the following devices:
 |---|----------|-----|
 | 0 | `Memory32Fixed` 0x16300000, 0x20 | GSBI4 control (`dword_406B10`) |
 | 1 | `Memory32Fixed` 0x16380000, 0x408 | GSBI4 QUP (`dword_406B18`) |
-| 2 | `Memory32Fixed` 0x008020B8, 0x4 | ? (`dword_406B14`), right after the TLMM range. Written with 2 at each QUP init |
+| 2 | `Memory32Fixed` 0x008020B8, 0x4 | `GSBI4_3D_CAM_CTL` (`dword_406B14`), a TLMM register. Written with 2 at each QUP init |
 | 3 | `GpioIo` (Exclusive, PullNone) `\_SB.GIO0` pin 107 (0x6B) | GPIO id 0 |
 | 4 | `GpioIo` (Exclusive, PullNone) `\_SB.GIO0` pin 76 (0x4C) | GPIO id 1 |
 

@@ -119,8 +119,8 @@ The video core firmware is **embedded in the driver**: `sub_41CC98` copies 60542
 Hardcoded physical addresses (`sub_4A71F8`, `MmMapIoSpace`, non-cached), mapped for the components of type 19 and 25 of the list at adapter `+0x268`:  
 | Type | Physical address | Size | Comment |
 |------|------------------|------|---------|
-| 19 | `0x07C00000` | 0x100000 | GFX3D IOMMU ? (same address as `MSM_IOMMU_GFX3D_PHYS` of the MSM8960) |
-| 25 | `0x07D00000` | 0x100000 | GFX3D1 IOMMU ? |
+| 19 | `0x07C00000` | 0x100000 | GFX3D IOMMU (`GFX3D_SMMU_*` in the MSM8930 register list, same address as `MSM_IOMMU_GFX3D_PHYS` of the MSM8960) |
+| 25 | `0x07D00000` | 0x100000 | GFX3D1 IOMMU ? The MSM8930 register list calls this block `GFX2D0_SMMU_*` |
 
 SMMU contexts used with qcvcm8930 (names in `.rdata` 0x45553C): `VCM_MDP_VG1`, `VCM_MDP_RGB1`, `VCM_MDP_VG2`, `VCM_MDP_RGB2`, `VCM_ROT_SRC`, `VCM_ROT_DST`, `VCM_GFX_3D_USER`, `VCM_GFX_3D_PRIV`, `VCM_GFX_3D1_USER`, `VCM_GFX_3D1_PRIV`, `VCM_VCODEC_STREAM`, `VCM_VCODEC_MM1`, `VCM_VCODEC_MM2`, `VCM_JPEGD_SRC/DST`, `VCM_VPE_SRC/DST`, `VCM_IJPEG_SRC/DST`, `VCM_VFE_IMG_WR`, `VCM_VFE_MISC`, `VCM_2D0_PIX_V1`, `VCM_VCAP_VC`, `VCM_VCAP_VP`.
 

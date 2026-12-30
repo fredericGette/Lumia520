@@ -70,11 +70,36 @@ A:
 
 ![back without shields](DSC01016.JPG)
 
+## Registers
+
+One page per component, with the list of its registers:
+
+| Component | Role | Registers known |
+|-----------|------|-----------------|
+| [MSM8227](msm8227.md) | SoC | 27,077 names and addresses |
+| [PM8038](pm8038.md) | Power management | Names, addresses, some bits |
+| [WCD9304](wcd9304.md) | Audio codec | 426 names, addresses, reset values |
+| [WCN3660](wcn3660.md) | Wi-Fi / Bluetooth / FM transceiver | Addresses used by the firmware, almost no names |
+| [WTR1605](wtr1605.md) | 2G / 3G / GPS transceiver | Addresses used by the modem, default values, no names |
+
+For these components, the registers are in the page of the driver:
+
+| Component | Role | Registers |
+|-----------|------|-----------|
+| LTR-554ALS-02 | Ambient light and proximity sensor | [ltr554als02.sys](../drivers/ltr554als02.md#chip-registers) |
+| KXTNK-1000 | Accelerometer | [acckxtnk1000.sys](../drivers/acckxtnk1000.md#chip-registers) |
+| Synaptics S2202B | Touchscreen controller | [synapticstouch.sys](../drivers/synapticstouch.md) (RMI4 protocol: the addresses are read from the chip at start) |
+| Rear camera sensor | | [Rear camera sensors](#rear-camera-sensors) and [sensor firmware](../sensor_firmware/README.md) |
+
 ## WCD9304
+
+Registers: [WCD9304](wcd9304.md)
 
 ![WCD9304](WCD9304.jpg)
 
 ## PM8038
+
+Registers: [PM8038](pm8038.md)
 
 ![PM8038](PM8038.jpg)
 
@@ -88,6 +113,8 @@ A:
 
 ## WCN3660
 
+Registers: [WCN3660](wcn3660.md)
+
 ![WCN3660](WCN3660.jpg)  
 
 Back:  
@@ -98,6 +125,9 @@ Back:
 ![PowerAmplifier](PowerAmplifier.jpg)
 
 ## WTR1605
+
+Registers: [WTR1605](wtr1605.md)
+
 ![WTR1605](WTR1605.jpg)
 
 ## CST726 (Non genuine - Capacitive Touch Controller)  

@@ -460,6 +460,8 @@ The firmware contains the 5 GHz code: `rfInit` has [register lists](#wlan-regist
 
 ## WCN3660 (IRIS)
 
+The registers used by the firmware are listed in [WCN3660](../components/wcn3660.md).
+
 The WCN3660 (internal name "IRIS") is the RF transceiver of the 3 radios. **It has no firmware**: no code of the RIVA image sends code or a large block of data to it. The RIVA only writes its registers: settings per band and channel, and the results of the calibrations it runs. The biggest table written is `PFAL_RM_PVC_TABLE` (32 entries), and it goes to a register of the WCNSS (`0x034A00A4…`), not to the WCN3660. The only firmware update of the WCNSS, the Bluetooth RAM patch (`PFAL_SYS_writePatch`), patches the RIVA code.
 
 ### Identification

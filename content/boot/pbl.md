@@ -57,17 +57,17 @@ The ROM starts with the ARM vector table. Only the reset vector (`0x0`) branches
 The reset handler (`0x20`):
 
 1. Saves `R0`–`R2` in the banked registers of the FIQ mode.
-2. Sets bit 4 of 5 clock registers (`0x902BA4`, `0x902BA0`, `0x902B80`, `0x90214C`, `0x902280`) and bit 1 of `0x63008`, and clears `0x62068` and `0x62064` (RPM timers / watchdog ?).
-3. Reads bit 0 of the fuse register `0x706034`. If it is **0**, it jumps to `0x20000` (the start of the RPM code RAM) without running the PBL. On a production phone this bit is 1 (the same register holds the [boot option](#boot-options)).
+2. Sets bit 4 of 5 clock registers (`0x902BA4` `TLMM_CLK_CTL`, `0x902BA0` `TLMM_HCLK_CTL`, `0x902B80` `SEC_CTRL_CLK_CTL`, `0x90214C` `SFAB_AXI_S3_FCLK_CTL`, `0x902280` `IMEM0_ACLK_CTL`) and bit 1 of `0x63008` (`RPM_TIMERS_CLK_OFF_CTL`), and clears `0x62068` (`RPM_WDOG_UNMASKED_INT_EN`) and `0x62064` (`RPM_WDOG_FREEZE`): the RPM watchdog.
+3. Reads bit 0 of the fuse register `0x706034` (`BOOT_CONFIG`). If it is **0**, it jumps to `0x20000` (the start of the RPM code RAM) without running the PBL. On a production phone this bit is 1 (the same register holds the [boot option](#boot-options)).
 4. Sets the stack of every mode to `0x2E000`, clears the registers and jumps to the C entry (`0x8ED0`).
 
-The C entry checks for what seems to be a **warm boot of the RPM**: if bit 7 or bit 8 of `0x0020002C` (a register of the `0x00200000` block, not the RPM code RAM) is set, it skips the whole boot, re-initialises a few clocks and jumps to the address stored at `0x43FE0`. At that point the RPM firmware has written `0x20000` there (its own reset vector), so the RPM restarts its firmware without reloading anything. Otherwise it installs the exception handlers and runs the main control.
+The C entry checks for what seems to be a **warm boot of the RPM**: if bit 7 or bit 8 of `0x0020002C` (`MPM_LOW_POWER_STATUS`, a register of the MPM at `0x00200000`, not the RPM code RAM) is set, it skips the whole boot, re-initialises a few clocks and jumps to the address stored at `0x43FE0`. At that point the RPM firmware has written `0x20000` there (its own reset vector), so the RPM restarts its firmware without reloading anything. Otherwise it installs the exception handlers and runs the main control.
 
 ## Main control
 
 `pbl_main_ctl` (`0x6720`, `pbl_mc.c`):
 
-1. Halts (infinite loop) if bit 0 of `0x702080` is set, keeps only the 9 low bits of `0x7060C8` and enables a set of clocks (`0x8228`).
+1. Halts (infinite loop) if bit 0 of `0x702080` (`FEC_ESR`, fuse error correction status) is set, keeps only the 9 low bits of `0x7060C8` (`CAPT_SEC_GPIO`) and enables a set of clocks (`0x8228`).
 2. Initialises its RAM (`0x9328`: copies the initial data, clears the `.bss`).
 3. Runs the 12 procedures of the table at `0x10CE0`, one after the other, with the main state (`0x202A8`) as parameter. A procedure that returns an error ends in the [fatal error handler](#error-handling).
 4. Checks that an image was loaded (`+0x10` = 1) and jumps to its entry point (`+0x14`), with `R0` = the [hand-off block](#hand-off-to-sbl1) `0x20240`.
@@ -76,7 +76,7 @@ The C entry checks for what seems to be a **warm boot of the RPM**: if bit 7 or 
 |---|----------|-------------|------|
 | 0 | `0xBB80` | `pbl_mc.c` | Initialise the main state: version 20, IMEM range `0x2A000000`–`0x2A03FFFC` |
 | 2 | `0x8208` | | Configure the TLMM pad `0x8016C0` (= `0x104`) and write 1 to `0x800820` |
-| 4 | `0x8800` | `pbl_hw_init.c` | Clock speed: 20 or, if the fuse bits `0x706020[15:14]` are 1, 65 (start a PLL at `0x903140` and switch the clocks to it) |
+| 4 | `0x8800` | `pbl_hw_init.c` | Clock speed: 20 or, if the fuse bits `0x706020[15:14]` are 1, 65 (start PLL8, `PLL8_MODE` at `0x903140`, and switch the clocks to it) |
 | 6 | `0x61BC` | `pbl_auth.c` | Read the [security fuses](#authentication): secure boot, root key hash, anti-rollback version, hardware ID |
 | 8 | `0x8D38` | `pbl_pmic.c` | Start the SSBI link to the PMIC and read the power-on reason (see [PMIC](#pmic)) |
 | 10 | `0x7EA0` | `pbl_dload.c` | Read and clear the [download cookie](#download-cookies) at `0x43E50` |
@@ -105,40 +105,41 @@ The initialisation (`0xBA28`) also stops what seems to be a second timer of the 
 
 ## Fuses
 
-The PBL reads its configuration from the security controller (`0x700000`, see the [memory map](../memory/README.md#0x00100000--0x01000000)): the registers at `0x706000` seem to be the fuse values seen by the hardware, those at `0x704000` the QFPROM rows. The meanings below come from how the PBL uses each bit.
+The PBL reads its configuration from the security controller (`0x700000`, see the [memory map](../memory/README.md#0x00100000--0x01000000)): the registers at `0x706000` are the fuse values seen by the hardware, those at `0x704000` the QFPROM rows after error correction (`QFPROM_CORR_*`; the raw rows, `QFPROM_RAW_*`, are at `0x700000`). The names come from the MSM8930 register list (`hwio.cmm`, see [Physical Memory Mapping](../memory/README.md)), which does not describe the bits: the meanings below come from how the PBL uses each bit.
 
-| Register | Bits | Use in the PBL |
-|----------|------|----------------|
-| `0x706020` | 15:14 | 1 = boot at speed 65 instead of 20 (`0x863C`) |
-| `0x706020` | 13 | Configure an extra clock before the charger detection (`0x83DC`) |
-| `0x706024` | 0 | 1 = **no fallback and no EDL** after a fatal error: clear the RAM and halt |
-| `0x706024` | 1 | 1 = EDL stops after 90 s without a command |
-| `0x706024` | 2 | 1 = the charging loop of the PMIC stops after 90 s |
-| `0x706024` | 3 | With `0x70600C` bit 22: the fatal error handler writes PMIC registers before halting |
-| `0x70600C` | 22 | 1 = a PMIC is handled by the PBL (`pbl_pmic.c` runs) |
-| `0x706028` | 24, 28 | Where the low word of the hardware ID comes from (`0x7040B8` or `0x7060E4`) |
-| `0x706034` | 0 | 0 = jump to `0x20000` without running the PBL |
-| `0x706034` | 7:2 | **Boot option**, 1–16 (see [Boot options](#boot-options)) |
-| `0x706038` | 3:0 | Index of the root key hash in the ROM table (0–12) |
-| `0x706038` | 4 | 1 = the root key hash is read from the fuses (`0x7042D4`–`0x704309`) |
-| `0x706038` | 5 | 1 = **secure boot**: images are authenticated |
-| `0x7060E0` | 27:0 | High word of the hardware ID (MSM id) |
-| `0x7060E4` | | Low word of the hardware ID |
-| `0x7041E8` | 1:0 | Anti-rollback version: number of bits set (0–2) |
-| `0x7043F0` | 31:16, 15:0 | Two 16-bit values, used by the charger detection and given to SBL1 (meaning unknown) |
-| `0x702080` | 0 | 1 = halt at start |
+| Register | Name | Bits | Use in the PBL |
+|----------|------|------|----------------|
+| `0x706020` | `FEATURE_CONFIG7` | 15:14 | 1 = boot at speed 65 instead of 20 (`0x863C`) |
+| `0x706020` | `FEATURE_CONFIG7` | 13 | Configure an extra clock before the charger detection (`0x83DC`) |
+| `0x706024` | `OEM_CONFIG0` | 0 | 1 = **no fallback and no EDL** after a fatal error: clear the RAM and halt |
+| `0x706024` | `OEM_CONFIG0` | 1 | 1 = EDL stops after 90 s without a command |
+| `0x706024` | `OEM_CONFIG0` | 2 | 1 = the charging loop of the PMIC stops after 90 s |
+| `0x706024` | `OEM_CONFIG0` | 3 | With `0x70600C` bit 22: the fatal error handler writes PMIC registers before halting |
+| `0x70600C` | `FEATURE_CONFIG2` | 22 | 1 = a PMIC is handled by the PBL (`pbl_pmic.c` runs) |
+| `0x706028` | `OEM_CONFIG1` | 24, 28 | Where the low word of the hardware ID comes from (`0x7040B8`, `QFPROM_CORR_PTE_ROW0_LSB`, or `0x7060E4`) |
+| `0x706034` | `BOOT_CONFIG` | 0 | 0 = jump to `0x20000` without running the PBL |
+| `0x706034` | `BOOT_CONFIG` | 7:2 | **Boot option**, 1–16 (see [Boot options](#boot-options)). Very likely `BOOT_CONFIG[5:0]`, which can also be set by [pins](#boot-configuration-pins) |
+| `0x706038` | `SECURE_BOOT1` | 3:0 | Index of the root key hash in the ROM table (0–12) |
+| `0x706038` | `SECURE_BOOT1` | 4 | 1 = the root key hash is read from the fuses (`0x7042D8`–`0x704309`, `QFPROM_CORR_OEM_PK_HASH`) |
+| `0x706038` | `SECURE_BOOT1` | 5 | 1 = **secure boot**: images are authenticated |
+| `0x7060E0` | `JTAG_ID` | 27:0 | High word of the hardware ID (MSM id) |
+| `0x7060E4` | `OEM_ID` | | Low word of the hardware ID |
+| `0x7041E8` | `QFPROM_CORR_ANTI_REPLAY_LSB` | 1:0 | Anti-rollback version: number of bits set (0–2) |
+| `0x7043F0` | `QFPROM_CORR_USB_VID_PID_LSB` | 31:16, 15:0 | Two 16-bit values, used by the charger detection and given to SBL1 (USB VID and PID, from the name) |
+| `0x702080` | `FEC_ESR` | 0 | 1 = halt at start |
 
 ## Boot options
 
-`0x8594` sets the boot option (`+0x04` of the main state). A [download cookie](#download-cookies) takes precedence; otherwise the value comes from the fuse bits `0x706034[7:2]` (0 or more than 16 is a fatal error). `pbl_flash_init` (`0x6EF8`) then tries the devices in this order:
+`0x8594` sets the boot option (`+0x04` of the main state). A [download cookie](#download-cookies) takes precedence; otherwise the value comes from the bits `0x706034[7:2]` (0 or more than 16 is a fatal error), set by the fuses and probably also by the [boot configuration pins](#boot-configuration-pins). `pbl_flash_init` (`0x6EF8`) then tries the devices in this order:
 
 | Option | Devices tried |
 |--------|---------------|
+| 0 | Fatal error, so the [fallback](#error-handling): SD card on SDC3, then **EDL** (unless fuse `0x706024` bit 0 is set) |
 | 1 | SD card on SDC3, then SDC1 |
 | 2 | SD card on SDC3, then SDC2 |
 | 3 | SDC1 |
 | 4 | SDC2 |
-| 5, 9, 16 | SPI flash, on 3 different ports (`pbl_flash_spi.c`) |
+| 5, 9, 16 | SPI flash, on 3 different ports (`pbl_flash_spi.c`): GSBI1, GSBI5 and GSBI9 according to the [Qualcomm sources](#error-codes) (which option uses which port was not checked) |
 | 13 | None: **EDL** directly |
 | 14 | SDC1, 4-bit bus |
 | 15 | SDC2, 4-bit bus |
@@ -158,7 +159,40 @@ The SDCC controllers come from a table at `0x11620` (17 register addresses per c
 On SDC1/SDC2, the PBL first initialises the card as an MMC (`0x7740`), with an 8-bit bus for options 1–4, then as an SD card (`0x78E4`) if this fails. On SDC3 it only tries an SD card.
 
 > [!NOTE]
-> The value of the boot option fuse of the Lumia 520 is not known (it boots from the eMMC on SDC1, so it is 1, 3 or 14). But whatever the fuse, the PBL **reads the microSD card** when the download cookie 2 or 3 is set, or after a failure to boot from the boot device. It still authenticates the SBL1 it finds there, so it must be signed by Nokia.
+> The boot option of the Lumia 520 is not known (it boots from the eMMC on SDC1, so it is 1, 3 or 14), nor whether it is set by fuses or by [pins](#boot-configuration-pins). But whatever its value, the PBL **reads the microSD card** when the download cookie 2 or 3 is set, or after a failure to boot from the boot device. It still authenticates the SBL1 it finds there, so it must be signed by Nokia.
+
+### Boot configuration pins
+
+The boot option can also be set by GPIOs. This section comes from the **MSM8960** reference design (Qualcomm `80-N1622-41` Rev. D, sheet 5), not from the Lumia 520: the GPIO numbers were not checked on the MSM8227/MSM8930, and the wiring of the Lumia 520 is not known.
+
+The pins have an internal pull-down: they read 0 unless a 10 kΩ pull-up is fitted. After the boot, they are used as RF control outputs. The last column is the choice made on the Qualcomm test platform (MTP8960).
+
+| Signal | MSM8960 GPIO | Pull-up on the MTP8960 |
+|--------|-------------:|------------------------|
+| `BOOT_CONFIG[0]` | 118 | fitted (1) |
+| `BOOT_CONFIG[1]` | 117 | fitted (1) |
+| `BOOT_CONFIG[2]` | 116 | not fitted (0) |
+| `BOOT_CONFIG[3]` | 115 | not fitted (0) |
+| `BOOT_CONFIG[4]` | 114 | not fitted (0) |
+| `BOOT_CONFIG[5]` | 113 | not fitted (0) |
+| `BOOT_CONFIG[6]` | 112 | fitted (1) |
+| `BOOT_FROM_ROM` | 119 | not fitted |
+| `WDOG_DISABLE` | 111 | not fitted |
+
+The schematic gives these values of `BOOT_CONFIG[5:0]`:
+
+| Value | Boot device |
+|------:|-------------|
+| 0 | SDC3, then high-speed USB |
+| 1 | SDC3, then SDC1 |
+| 2 | SDC3, then SDC2 |
+| 3 | SDC1 (eMMC): the choice of the MTP8960 |
+
+They match the options 0 to 3 of the PBL (0 through its [fallback](#error-handling)), so `0x706034[7:2]` is very likely `BOOT_CONFIG[5:0]`. `BOOT_CONFIG[6]` selects "Secure Boot" (0) or "Fast Boot" (1); its use in this PBL was not identified. The schematic does not explain the levels of `BOOT_FROM_ROM` and `WDOG_DISABLE`.
+
+The pull-ups are not needed if the corresponding `BOOT_CONFIG` fuses are blown: the hardware seems to combine the fuses and the pins. The 9 signals may be the 9 low bits of `CAPT_SEC_GPIO` (`0x7060C8`) kept by the [main control](#main-control), but only the number of bits and the name of the register suggest it.
+
+The pull-ups are supplied by the 1.8 V rail `VREG_S4` through a P-channel FET driven by `MSM_RESOUT_N`, so only while this signal is low. This avoids a leakage current into the GPIOs after the boot.
 
 ## Download cookies
 
@@ -196,7 +230,8 @@ This is why the `SBL1` partition starts with the 12-byte block `0x844BDCD1`, `0x
 | `0x1C` | Image size, not 0. Must be code + signature + certificates, rounded up to 4 bytes |
 | `0x20` | Code size, not 0 |
 | `0x24`–`0x30` | Address and size of the signature and of the certificate chain |
-| `0x34`, `0x38` | Given to the certificate check when the root key hash comes from the fuses (OEM / model IDs ?) |
+| `0x34` | `oem_root_cert_sel`: which root certificate of the image to use (1 = the first). Given to the certificate check when the root key hash comes from the fuses |
+| `0x38` | `oem_num_root_certs`: number of root certificates in the image. Used in the same case |
 
 The destination range must be in the [load whitelist](#memory-used). The image is then read from the device to the destination, and its entry point is the destination address.
 
@@ -206,7 +241,7 @@ Images are authenticated **only if secure boot is enabled** (fuse `0x706038` bit
 
 **Root key hash.** The PBL needs the SHA-256 of the root certificate it trusts:
 
-- if fuse `0x706038` bit 4 is set, it reads the 32 bytes from the fuses (`0x7042D4`–`0x704309`) into `0x20640`;
+- if fuse `0x706038` bit 4 is set, it reads the 32 bytes from the fuses, 5 bytes per 8-byte row and 2 in the last one, (`0x7042D8`–`0x704309`, `QFPROM_CORR_OEM_PK_HASH`) into `0x20640`;
 - otherwise it takes one of the **13 hashes of the ROM table** at `0x119A4`, selected by `0x706038[3:0]`.
 
 The root of the Nokia chain (`Nokia Windows Bootloader Trustroot CA 000004CF KCI`, SHA-256 `F771E62AF89994064F77CD3BC16829503BDF9A3D506D3FACECAEF3F808C868FD`, the **RKH** of the [programmer](./programmer.md)) is **not** in the ROM table. So, on the Lumia 520, the root key hash is the one blown in the fuses by Nokia. The leaf certificate also carries this hash in its subject.
@@ -218,7 +253,7 @@ The root of the Nokia chain (`Nokia Windows Bootloader Trustroot CA 000004CF KCI
 3. The version (high word of `SW_ID`) must be greater than or equal to the anti-rollback version of the fuses (`0x7041E8[1:0]`).
 4. `0xF284` checks the signature of the header + code hash against the leaf key, and that `HW_ID` matches the hardware ID of the fuses: `0x7060E0[27:0]` in the high word (`0x007D00E1` on the Lumia 520), `0x7060E4` or `0x7040B8` in the low word (OEM_ID and MODEL_ID, `00000000`).
 
-A failure is a fatal error (error codes 7, 8, 15, 18).
+A failure is a fatal error (error codes 7, 8, 15, 18, see [Error codes](#error-codes)).
 
 ### Crypto engine
 
@@ -266,7 +301,7 @@ The PBL jumps to SBL1 with `R0` = `0x20240`. This block is filled by procedure 2
 | `0x10` | `0x170`: size of these data |
 | `0x14` | Version of the main state (20) |
 | `0x18` | Low word of the hardware ID |
-| `0x1C`, `0x20` | The two 16-bit values of `0x7043F0` |
+| `0x1C`, `0x20` | The two 16-bit values of `0x7043F0` (`USB_VID_PID`) |
 | `0x24` | `0x201E8`: flash shared data (boot device, sector size, read functions) |
 | `0x28`–`0x50` | Authentication data: secure boot flag, root key hash pointer and size, hardware ID, anti-rollback version, fuse flags, pointer to the ROM hash table |
 | `0x54` | `0x202D8`: copy of the header of SBL1 |
@@ -314,6 +349,37 @@ The register 4 value and the charger detection result are passed to SBL1. This p
    1. If the boot option is not already 13 or 257, it sets the boot option to **257** and runs the procedures 14 to 22 again: it tries to boot **SBL1 from the microSD card**.
    2. If this is not possible, it enters **EDL** (`0x251C`).
 4. Otherwise (or if EDL returns), it clears `0x2E000`–`0x43E50`, the System IMEM, its own RAM and its stack, then halts. With fuse `0x70600C` bit 22 and `0x706024` bit 3 set, it first writes PMIC registers `0x1C`, `0x10A`, `0x11D` and `0x204` (shutdown ?).
+
+### Error codes
+
+These names come from the Qualcomm boot sources of the later MSM8909. The PBL of that chip is different, but the codes 7, 8, 15 and 18 match the checks done [here](#authentication). The other ones were not checked in this ROM, and the last ones may not exist in it.
+
+| Code | Meaning |
+|-----:|---------|
+| 1 | Flash detection, read or write error |
+| 2 | Flash timeout |
+| 3 | Assertion |
+| 4 | SBL1 can't be loaded |
+| 5 | Bad format of SBL1 |
+| 6 | Flash specification version |
+| 7 | Certificate chain refused |
+| 8 | Signature refused |
+| 9 | Exception or other error |
+| 10 | Download mode can't be loaded |
+| 11 | Bad boot option |
+| 12 | SDCC speed selection |
+| 13 | Out of bounds |
+| 14 | Null pointer |
+| 15 | Anti-rollback: the image is too old |
+| 16 | Bad number of OEM root certificates |
+| 17 | Bad OEM root certificate selected |
+| 18 | Bad image type |
+| 19 | No PMIC, or not the expected one |
+| 20 | Failure of the "fast low current boot", which powers off the phone |
+| 21 | USB enumeration failed |
+| 22 | Error of the Sahara protocol |
+| 23 | Watchdog reset debug |
+| 24 | Stack copy error |
 
 ## Emergency Download mode (EDL)
 

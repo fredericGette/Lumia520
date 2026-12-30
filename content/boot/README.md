@@ -80,3 +80,7 @@ The addresses of these memories are in [Physical Memory Mapping](../memory/READM
 ## Emergency programmer
 
 The image loaded over USB when the phone is in EDL mode is documented in [Emergency programmer (QHSUSB_ARMPRG)](./programmer.md).
+
+## Run the boot chain in QEMU
+
+The boot images of the phone also run on a PC, in an emulator: see [Run the boot chain in QEMU](./qemu/README.md). A patched QEMU emulates the ARM7 and one Krait core, and starts the PBL with an image of the eMMC. It goes through all the stages above, up to the loading of the Windows kernel. It can be used to debug a stage with GDB or to try a modified image without a phone.

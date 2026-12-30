@@ -58,20 +58,20 @@ The global registers of the IOMMUs (offset 0xFF000 and above in the Linux `msm_i
 
 `\_SB.SMMU`, `_HID` `QCOM0200`, `_UID` 0. It's a `_DEP` of `\_SB.GPU0`, `\_SB.GPU0.AVS0`, `\_SB.CAMG`, `\_SB.VFE0` and `\_SB.VPE`. `\_SB.PEP0` declares its clocks (component 0: `cc_gfx3d_axi_clk`, `cc_vcodec_axi_clk`, …).
 
-`_CRS`: 9 memory regions of 1 MB and 9 interrupts. The IOMMU names come from the Linux `msm8960` `devices-iommu.c` (same addresses and same context-bank counts):  
+`_CRS`: 9 memory regions of 1 MB and 9 interrupts. The IOMMU names come from the Linux `msm8960` `devices-iommu.c` (same addresses and same context-bank counts). The MSM8930 register list (`hwio.cmm`, see [Physical Memory Mapping](../memory/README.md)) gives the same names at the same addresses:  
 | Resource | Physical address | Interrupt (GSI) | IOMMU id (`CORE`) | Context banks | Context IDs (`CORE`) | IOMMU |
 |----------|------------------|-----------------|-------------------|---------------|----------------------|-------|
 | 0 | 0x07400000 | 0x54 | 1 | 2 | 3, 4 | VPE |
-| 1 | 0x07500000 | 0x60 | 2 | 2 | 5, 6 | MDP0 ? |
-| 2 | 0x07600000 | 0x5E | 3 | 2 | 7, 8 | MDP1 ? |
-| 3 | 0x07700000 | 0x5C | 4 | 2 | 9, 10 | Rotator ? |
-| 4 | 0x07800000 | 0x64 | 5 | 2 | 11, 12 | IJPEG ? |
-| 5 | 0x07900000 | 0x56 | 6 | 2 | 13, 14 | VFE ? |
-| 6 | 0x07A00000 | 0x5A | 7 | 2 | 15, 16 | Video codec A ? |
-| 7 | 0x07B00000 | 0x58 | 8 | 1 | 17 | Video codec B ? |
-| 8 | 0x07C00000 | 0x66 | 9 | 2 | 19, 20 | GFX3D (user, priv) ? |
+| 1 | 0x07500000 | 0x60 | 2 | 2 | 5, 6 | MDP0 |
+| 2 | 0x07600000 | 0x5E | 3 | 2 | 7, 8 | MDP1 |
+| 3 | 0x07700000 | 0x5C | 4 | 2 | 9, 10 | Rotator |
+| 4 | 0x07800000 | 0x64 | 5 | 2 | 11, 12 | IJPEG |
+| 5 | 0x07900000 | 0x56 | 6 | 2 | 13, 14 | VFE |
+| 6 | 0x07A00000 | 0x5A | 7 | 2 | 15, 16 | Video codec A |
+| 7 | 0x07B00000 | 0x58 | 8 | 1 | 17 | Video codec B |
+| 8 | 0x07C00000 | 0x66 | 9 | 2 | 19, 20 | GFX3D (user, priv) |
 
-[qcvpe8930.sys](./qcvpe8930.md#smmu-vcm) uses contexts 3 and 4 (1st IOMMU, VPE). [qccamgemini8930.sys](./qccamgemini8930.md#smmu-vcm) uses contexts 11 and 12 (5th IOMMU, IJPEG ?: Gemini is the JPEG encoder).
+[qcvpe8930.sys](./qcvpe8930.md#smmu-vcm) uses contexts 3 and 4 (1st IOMMU, VPE). [qccamgemini8930.sys](./qccamgemini8930.md#smmu-vcm) uses contexts 11 and 12 (5th IOMMU, IJPEG: Gemini is the JPEG encoder).
 
 ACPI methods (buffers), evaluated with [IOCTL 0x32C004](#ioctl-0x32c004--ioctl_acpi_eval_method):  
 | Method | Lumia 520 value | Comment |

@@ -217,7 +217,7 @@ The unlock's `HACK` partition and its 512-byte payload are part of the unlock to
 
 SBL1 doesn't jump to SBL2: the two run on **different processors**. SBL1 starts the first Krait core, which executes SBL2, while the ARM7 waits until SBL2 tells it to start the **RPM firmware**.
 
-1. **Prepare the Krait** — the init procedure `sbl1_hw_pre_boot_krait` writes the SBL2 load address `0x2E000000` to `0x2010004` (apparently the start address of the Krait), then runs a power-up sequence on `0x2088004` (the control register of the first core). The last value written, `0x20`, seems to keep the core in reset: SBL2 is not loaded yet.
+1. **Prepare the Krait** — the init procedure `sbl1_hw_pre_boot_krait` writes the SBL2 load address `0x2E000000` to `0x2010004` (the start address of the Krait, very likely the register `APCS_START_ADDR`), then runs a power-up sequence on `0x2088004` (the control register of the first core, very likely `CPU0_APCS_CPU_PWR_CTL`). The last value written, `0x20`, seems to keep the core in reset: SBL2 is not loaded yet. The register names come from an MSM8960 / MSM8930 start-up file left in the Qualcomm boot sources of the later MSM8909. It gives no address, but does the same thing: it writes the start address, then `0x109`, `0x101`, `0x121`, `0x20` and `0x80` to the control register.
 2. **Load SBL2** — SBL1 loads and authenticates SBL2 at `0x2E000000`.
 3. **Prepare the mailbox** — the exit procedure `sbl1_copy_data_for_sbl2` clears the two mailbox words and stores their addresses in the shared data block at `0x43C00`, which SBL2 reads when it starts.
 4. **Start the Krait and wait** — the last exit procedure is the stub `rpm_wait_and_jump` (`0x43E00`), executed by the ARM7:

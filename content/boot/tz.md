@@ -4,7 +4,7 @@
 
 The image is the Qualcomm **TZBSP** (TrustZone Board Support Package). It runs from the **System IMEM** at `0x2A000000` — the same memory [SBL1](./sbl1.md) ran from, now reused once SBL1 has handed off (see [Physical Memory Mapping](../memory/README.md#internal-memories)).
 
-This page is reverse-engineered from a dump of the `TZ` partition of the Lumia 520. It is static analysis, untested on a phone — except the PIL-unlock scrub, whose removal was confirmed by the one-byte `TZ` patch (see [Unlocking a region](#unlocking-a-region-tzbsp_pil_unlock_area-smc-0x806) and [Dump the decrypted WCNSS firmware](../wcnss_firmware_dump/README.md)).
+This page is reverse-engineered from a dump of the `TZ` partition of the Lumia 520. It is static analysis, untested on a phone (but TZ also runs in [QEMU](./qemu/README.md), where the [start-up](#start-up) and the [loading of an application](#loading-an-application-0x3f001) were observed) — except the PIL-unlock scrub, whose removal was confirmed by the one-byte `TZ` patch (see [Unlocking a region](#unlocking-a-region-tzbsp_pil_unlock_area-smc-0x806) and [Dump the decrypted WCNSS firmware](../wcnss_firmware_dump/README.md)).
 
 ## Loading the image in IDA
 
@@ -149,6 +149,28 @@ This reconciles the two TZ calls already documented in [SBL3](./sbl3.md): `boot_
 | `0x3f001` | `0x3f001001` | `tzbsp_exec_smc` | 1 (16-byte) | Execute an SMC |
 | `0x3f401` | `0x3f401002` | `tzbsp_tzos_smc` | 2 | Call into the TZ OS |
 | `0x3f801` | `0x3f801004` | `tzbsp_oem_do_something` | 4 | OEM hook |
+
+### Loading an application (`0x3F001`)
+
+The UEFI sends the `WINSECAPP` partition to TZ with the older form of SMC, where `R0` = 1 and `R2` is the address of a buffer (see [TzeLoaderDxe](./uefi.md#trustzone-application)):
+
+| Offset | Value | Meaning |
+|-------:|-------|---------|
+| `0x00` | 88 | Length of the buffer |
+| `0x04` | 16 | Offset of the arguments |
+| `0x08` | 64 | Offset of the response |
+| `0x0C` | `0x3F001` | Command |
+| `0x10` | 1 | Request: load an application |
+| `0x14` | 0 | ? |
+| `0x18` | `0x7FE00` | Size of the image |
+| `0x1C` | | Physical address of the image |
+| `0x20` | | Name, 32 bytes (empty) |
+| `0x48` | 1 | Response: success |
+| `0x4C` | 0 | Response: ? |
+| `0x50` | `0xEE01` | Response: type (application identifier) |
+| `0x54` | 1 | Response: identifier of the application |
+
+[qcscm8930.sys](../drivers/qcscm8930.md) finds this identifier later, with the name `qcom.tz.winsecapp`.
 
 ## Services
 

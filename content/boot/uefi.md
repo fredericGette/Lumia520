@@ -118,7 +118,7 @@ The file `9E21FD93-…` has a GUID-defined section with the LZMA GUID `EE4E5898-
 | 36 | `0x126FC8` | DRIVER | `Fat` | `961578FE-B6B7-44C3-AF35-6BC705CD2B1F` | 47360 | FAT file system |
 | 37 | `0x1328C8` | DRIVER | `EnglishDxe` | `CD3BAFB6-50FB-4FE8-8E4E-AB74D2C1A600` | 17614 | English Unicode collation |
 | 38 | `0x136D98` | DRIVER | `UefiConfigDxe` | `E2887699-130B-4361-84D0-A1FD19EA010E` | 15684 | ? |
-| 39 | `0x13AAE0` | DRIVER | `TzeLoaderDxe` | `48801051-C4DC-4EEC-8364-A13D4AFF737F` | 41614 | Loads TrustZone applications? |
+| 39 | `0x13AAE0` | DRIVER | `TzeLoaderDxe` | `48801051-C4DC-4EEC-8364-A13D4AFF737F` | 41614 | Loads the TrustZone application `WINSECAPP`, see [below](#trustzone-application) |
 | 40 | `0x144D70` | DRIVER | `DALSys` | `8E9BD160-B184-11DF-94E2-0800200C9A66` | 21950 | DAL framework |
 | 41 | `0x14A330` | DRIVER | `DALConfig` | `3DAF06E7-64C8-4EA6-BCD8-E20F93EF23E1` | 31508 | DAL configuration |
 | 42 | `0x151E48` | DRIVER | `DALSystemCall` | `81E5E78F-79F5-492F-8838-4015C47C5211` | 15788 | DAL system calls |
@@ -133,7 +133,7 @@ The file `9E21FD93-…` has a GUID-defined section with the LZMA GUID `EE4E5898-
 | 51 | `0x1D1B70` | DRIVER | `PmicDxe` | `0C3BAB9B-D7E0-44CE-B77C-E1523BC8981D` | 108176 | PMIC (PM8038?), PMIC charger protocol `21BFB78B-…` and VREG protocol `22D38D3D-…`? (used by [ChargerDxe](../uefi_modules/chargerdxe.md#pmic-charger-protocol)) |
 | 52 | `0x1EC200` | DRIVER | `ChargerDxe` | `2F0E56B0-3921-4133-9BB8-46F99889D046` | 42222 | [Battery charger](../uefi_modules/chargerdxe.md): installs the Charger protocol `840CB643-…` used by `NokiaBootMgrApp` |
 | 53 | `0x1F66F0` | DRIVER | `AdcDxe` | `5A5CB8CA-9382-4E0C-B383-77FB517CD9EB` | 33506 | ADC (battery voltage, temperature), ADC protocol `61740CC4-…`? (channels `BATT_THERM`, `VBATT` read by [ChargerDxe](../uefi_modules/chargerdxe.md#protocols-and-guids)) |
-| 54 | `0x1FE9D8` | DRIVER | `MpParkDxe` | `8FDADCD4-C723-4DED-AB9E-AEE4F3E0C2A2` | 21128 | Parks the secondary CPU for the OS (ACPI MP parking protocol)? |
+| 54 | `0x1FE9D8` | DRIVER | `MpParkDxe` | `8FDADCD4-C723-4DED-AB9E-AEE4F3E0C2A2` | 21128 | Starts the second Krait core and parks it for Windows, see [below](#second-krait-core) |
 | 55 | `0x203C60` | DRIVER | `UsbfnDxe` | `ACFE430E-8F2A-4DB0-9991-6F856594789F` | 54934 | USB device controller (function mode) |
 | 56 | `0x2112F8` | DRIVER | `UsbConfigDxe` | `CD823A4D-7DEC-4531-AE5D-4134FA4127B8` | 24038 | USB configuration |
 | 57 | `0x2170E0` | DRIVER | `EhciPciEmulation` | `5FD9A8D7-FE8F-406B-9801-D190C5FAA14B` | 22710 | Presents the USB controller as a PCI EHCI controller |
@@ -179,13 +179,72 @@ It also holds a `PAPUBKEYS` block followed by several `AP` entries with what loo
 
 ## Boot flow
 
-To be analysed. What the module names suggest:
+This sequence was seen by running the boot images in [QEMU](./qemu/README.md); the drivers are not all analysed.
 
 1. The SEC core decompresses the DXE volume and starts `DxeCore`.
 2. `DxeCore` starts the drivers of the APRIORI file first, then the others in the order their dependencies allow. The APRIORI file lists 64 drivers, from `DxeCore` itself to `AcpiPlatform`; their DEPEX is not checked, which is how [ChargerDxe](../uefi_modules/chargerdxe.md#start-up) runs although its DEPEX requires its own protocol.
 3. `BdsDxe` (boot device selection) connects the consoles, draws the [NOKIA logo](#boot-logo), then runs the Nokia boot sequence (`0x120FC`): [`NokiaUefiHotkeyApp`](../uefi_modules/nokiauefihotkeyapp.md#who-starts-it) from the EFIESP partition (camera key), the TrustZone application, then `NokiaBootMgrApp`.
 4. [`NokiaBootMgrApp`](../uefi_modules/nokiabootmgrapp.md) charges the battery through [ChargerDxe](../uefi_modules/chargerdxe.md) when it's below 20 %, reads the start flag, checks for an emergency boot and listens briefly on USB. Then it returns to `BdsDxe` (the boot continues to Windows), starts `NokiaFlashApp` for the flashing mode (the mode used by `thor2`, see [Android](../android/README.md)), or resets / powers off the phone.
 5. The Windows boot manager (`bootarm.efi`, EFIESP) runs [`mobilestartup.efi`](../uefi_modules/mobilestartup.md) before Windows: it charges the battery if it's too low, or up to 100 % in the [off-mode charging](../uefi_modules/mobilestartup.md#off-mode-charging).
+6. The Windows kernel and the boot drivers are loaded from MainOS.
+7. The Windows loader ends the UEFI boot services. `MpParkDxe` then [parks the second Krait core](#second-krait-core), and the kernel starts.
+
+### eMMC accesses
+
+Partitions read or written by the UEFI, in the order seen in QEMU:
+
+| Partition | Access |
+|-----------|--------|
+| All | First sectors of each one, looking for a file system |
+| `WINSECAPP` | Read entirely: the [TrustZone application](#trustzone-application) |
+| RPMB (partition 3 of the eMMC, not in the GPT) | Request 2 (read the write counter) |
+| `UEFI_RT_NV`, `UEFI_BS_NV` | Read, then written several times: the UEFI variables |
+| `PLAT` | ACPI tables and [logo](#boot-logo) |
+| `DPP` | Files of the Nokia modules |
+| `EFIESP` | Hotkey application, Windows boot manager, BCD, `mobilestartup.efi`. Also written |
+| `MainOS` | Windows kernel and boot drivers |
+
+`UEFI_NV` and `UEFI_RT_NV_RPMB` are only read during the search for a file system. In QEMU the RPMB has no key, so a phone with a provisioned RPMB may do more accesses.
+
+### TrustZone application
+
+`TzeLoaderDxe` reads the TrustZone application from the `WINSECAPP` partition (its type GUID `69B4201F-A5AD-45EB-9F49-45B38CCDAEF5` is in `TrEEDxe`, which uses the application as a TPM) and gives it to [TZ](./tz.md):
+
+1. It asks TZ the version of the feature 10 (`0x1803`, `tzbsp_fver_get_version`).
+2. If the version is `0x400000`, it sends the whole image to TZ with the command `0x3F001`: TZ checks and loads it itself (`sub_7B8C`). **This is the case on the Lumia 520.** The size passed is `0x7FE00`, one sector less than the partition: the code multiplies the number of the last block by the block size.
+3. Otherwise it loads the segments of the ELF itself (`sub_5714`), and only gives their address and size to TZ, with the sub-command `0xFF01` of `0x3F001` (`sub_82E8`).
+
+TZ returns the identifier of the application, or an error if it's 0 or −1. In QEMU it's 1. See [the format of the request](./tz.md#loading-an-application-0x3f001).
+
+### Second Krait core
+
+`MpParkDxe` (`54_MpParkDxe.efi`, analysed in IDA) starts the second core and makes it wait for Windows, with the ACPI **multiprocessor parking protocol**. It does it in a notification function (`0x253C`) run when the boot services end, not when the driver starts.
+
+Memory used, from the start of the SDRAM + `0x300000`:
+
+| Address | Content |
+|---------|---------|
+| `0x80300000` | Exception vectors, then at `+0x800` the first code run by the second core. At `+0xFFC`, the number of cores started |
+| `0x80301000` | Parking page of CPU 0 |
+| `0x80302000` | Parking page of CPU 1 |
+
+The parking pages are the "parked addresses" of the [`APIC` table](../libraries/hal.md#lumia-520-tables):
+
+| Offset | Size | Content |
+|-------:|-----:|---------|
+| `0x000` | 8 | Processor number, −1 at first |
+| `0x008` | 8 | Address to jump to, 0 at first |
+| `0x800` | | Waiting code |
+| `0xFEC`–`0xFFC` | | Values given to the second core: address of its C function (`0x2A38`), `SCTLR`, `ACTLR`, `DACR`, stack |
+
+Sequence (`MpParkProcessor`, `0x2AC4`):
+
+1. Calls TZ (`0x401002`, `tzbsp_set_boot_addr`) to set the start addresses: flag 1 = cold boot of CPU 1, 2 = warm boot of CPU 1, 4 = warm boot of CPU 0.
+2. Turns on the supply of CPU 1 (`0x2D74`, a protocol `22D38D3D-E8B6-4F8F-9C26-BCEB07D6CB68`), and waits 500 µs.
+3. Takes the core out of reset (`0x2024`): writes `0x109`, `0x101`, `0x121`, `0x20`, `0`, `0x80` to `0x02098004`, with 1 µs between the main steps.
+4. Waits until the second core has incremented the number of cores. After 50,000 tries it records a timeout, **but goes on waiting**: if the core doesn't start, the phone hangs here. That's where the emulation in QEMU stops, because it has only one core.
+
+The second core sets its registers, prepares its GIC interface, increments the number of cores, then runs the waiting code of its page: `WFI` until the page holds its number and a non-zero address. It clears both address words, then jumps to that address with the address of the page in `R0`.
 
 ## Boot logo
 
@@ -204,7 +263,7 @@ The logo function:
 1. **Reads the BGRT template** (`sub_28668`): the 56-byte file `\ACPI\BGRT.ACP` from the `PLAT` partition (partition type GUID `543C031A-4CB6-4897-BFFE-4B485768A8AD`). It tries the device GUID `B9251EA5-3462-4807-86C6-8948B1B36163` first, then `B615F1F5-5088-43CD-809C-A16E52487D00` (probably two kinds of eMMC area ?). It checks the signature `BGRT`, the version (1), the image type (0 = BMP), and that the 64-bit image address equals the SDRAM base + `0xC00000`. The SDRAM base comes from the "Memory Info" HOB `D9E0B333-B2CF-4BB0-9B56-AA06BB0ED6FC`, also used by [NokiaBootMgrApp](../uefi_modules/nokiabootmgrapp.md#protocols-and-guids). If any check fails, it logs `ProcessBGRT: BGRT table header corrupt or invalid!` and returns `EFI_LOAD_ERROR`.
 2. **Loads `logo1.bmp`** (`sub_28874`) from the root of the same `PLAT` partition, straight to the image address of the table (`0x80C00000`). The file must be 4 MiB (`0x400000`) or smaller, or the function returns `EFI_BAD_BUFFER_SIZE`.
 3. **Draws it** (`sub_2CDB0`, see below), then logs `ProcessBGRT: OEM Logo1 Successfully Loaded`.
-4. **Loads `logo2.bmp`** the same way, to the same address, but doesn't draw it (log `ProcessBGRT: OEM Logo2 Successfully Loaded`). If the file exists, it replaces `logo1.bmp` in memory, so the BGRT image handed to Windows would be `logo2.bmp` ? Nobody knows if a `logo2.bmp` exists on a retail `PLAT`.
+4. **Loads `logo2.bmp`** the same way, to the same address, but doesn't draw it (log `ProcessBGRT: OEM Logo2 Successfully Loaded`). If the file exists, it replaces `logo1.bmp` in memory, so the BGRT image handed to Windows is `logo2.bmp`. On the Lumia 520 examined, `PLAT` holds both files and they are **identical**: changing only one of them gives two different logos, one drawn by the UEFI and one for Windows.
 
 `BdsDxe` doesn't install the BGRT table: it only fills the memory the table points to. The table itself is installed by `AcpiPlatform` from the same file, see [HAL.dll](../libraries/hal.md#lumia-520-tables). Windows keeps the logo on screen through this table.
 
@@ -227,7 +286,7 @@ The `bgrt.acp` of the Lumia 520 (`PLAT\ACPI`):
 | `0x28` | Image address | `0x0000000080C00000` |
 | `0x30` / `0x34` | Image offset X / Y | 0 / 0 |
 
-Because the offset is (0, 0), `logo1.bmp` is drawn from the top-left corner. It's probably a full-screen picture (480 × 800) with the NOKIA word in the middle ?
+Because the offset is (0, 0), `logo1.bmp` is drawn from the top-left corner. It's a full-screen picture: 480 × 800, 24 bits per pixel, 1,152,054 bytes, with the NOKIA word in the middle (see the [screenshot](./qemu/README.md)).
 
 The same drawing function is also used by `sub_19778` (called from `sub_2D4C8`, under `PlatformBdsPolicyBehavior`) to draw the image of a pending "UX capsule" during a firmware update. That image comes from the capsule, and its BGRT is built in memory ("Unable to allocate memory for the BGRT Table", "Unable to render the image !!").
 
@@ -239,9 +298,9 @@ The same drawing function is also used by `sub_19778` (called from `sub_2D4C8`, 
 - The UEFI variables (`UEFI_BS_NV`, `UEFI_NV`, `UEFI_RT_NV`, `UEFI_RT_NV_RPMB` partitions) and the drivers that use them. The Secure Boot `db` variable is updated from Windows by [UpdateUEFIDb.exe](../applications/updateuefidb.md).
 - Who uses all the keys of `ButtonsDxe`. [NokiaBootMgrApp](../uefi_modules/nokiabootmgrapp.md) doesn't read the buttons, [NokiaUefiHotkeyApp](../uefi_modules/nokiauefihotkeyapp.md) reads only the camera key. `ButtonsDxe` reads three PMIC GPIOs (2 = VOL+, 7 = VOL-, 9 = `CAMERA_FULL_PRESS`) and the power key, and installs `SimpleTextInput`, `SimpleTextInputEx` and `DevicePath`: VOL+ is `SCAN_UP`, VOL- is `SCAN_DOWN`, camera + VOL+ is `SCAN_HOME`, camera + VOL- is `SCAN_DELETE`, camera alone is `Enter` (`0x0D`).
 - The USB protocol of `NokiaFlashApp`.
-- The TrustZone calls made by `TzeLoaderDxe`, `TrEEDxe` and `SecurityServicesDxe`.
-- The meaning of the HOB `83E7A47A-4023-40D2-9852-05EC34CAAF87` that turns off the [boot logo](#boot-logo), and which stage creates it.
-- Whether `logo2.bmp` exists on a retail `PLAT` partition, and what the firmware-update code does with `\FWUPDATE\LOGO1$$.BMP`.
+- The TrustZone calls made by `TrEEDxe` and `SecurityServicesDxe`.
+- The meaning of the HOB `83E7A47A-4023-40D2-9852-05EC34CAAF87` that turns off the [boot logo](#boot-logo), and which stage creates it. It doesn't exist in a normal boot (checked in the memory of QEMU).
+- What the firmware-update code does with `\FWUPDATE\LOGO1$$.BMP`.
 - The `BACKUP_UEFI` partition (sectors `0x13000`–`0x14387`), which has the same size.
 
 ## See also
@@ -251,5 +310,6 @@ The same drawing function is also used by `sub_19778` (called from `sub_2D4C8`, 
 - [TZ (TrustZone)](./tz.md) — the secure monitor the UEFI calls.
 - [Windows partitions](../windows_partitions/README.md) — the `UEFI` partition and the UEFI variable partitions.
 - [ACPI](../acpi/README.md) — the tables loaded by `AcpiPlatform`.
+- [Run the boot chain in QEMU](./qemu/README.md) — to follow the UEFI in a debugger.
 - [UEFI modules](../uefi_modules/README.md) — reference pages of the modules.
 - [Physical Memory Mapping](../memory/README.md)

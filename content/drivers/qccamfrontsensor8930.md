@@ -53,8 +53,8 @@ The sensor object (1364 bytes, tag `qcc0`, `sub_403430`): `+0x00` dispatch funct
 
 | Index | Variable | Block | Comment |
 |-------|----------|-------|---------|
-| 0 | `dword_44AFD8` | CSID 1 ? | MIPI CSI decoder. `0x04800400` in the Linux MSM8960 / MSM8930 sources ? |
-| 1 | `dword_44AFD4` | CSIPHY 1 ? | MIPI CSI PHY. `0x04801000` in the Linux sources ? |
+| 0 | `dword_44AFD8` | CSID 1 ? | MIPI CSI decoder. CSID 1 is at `0x04800400` (`CSID_1_CSID_HW_VERSION`) |
+| 1 | `dword_44AFD4` | CSIPHY 1 ? | MIPI CSI PHY. CSIPHY 1 is at `0x04801000` (`CSI_PHY_1_MIPI_CSIPHY_LN0_CFG1`) |
 
 Both are mapped with `MmMapIoSpace(MmNonCached)`. The variables of CSI 0 (`dword_44AFDC`, `dword_44AFE0`) are never written: only CSI 1 works.  
 Registers used:  

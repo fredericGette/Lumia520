@@ -69,7 +69,7 @@ Both methods are evaluated with `IOCTL_ACPI_EVAL_METHOD` (input signature `AeiB`
 | 0D | FE | ? (`dword_410CE0`) |
 | 0E | FE | ? (`dword_410CE4`) |
 
-`EKOP` (`POKE`, in `EvtDevicePrepareHardware`): list of 8-byte entries `{physical address, value}`; each value is written with `MmMapIoSpace` / `MmUnmapIoSpace`. Lumia 520: `7C 20 80 00 01 00 00 00` → writes 1 at 0x0080207C (TLMM ?).
+`EKOP` (`POKE`, in `EvtDevicePrepareHardware`): list of 8-byte entries `{physical address, value}`; each value is written with `MmMapIoSpace` / `MmUnmapIoSpace`. Lumia 520: `7C 20 80 00 01 00 00 00` → writes 1 at 0x0080207C (`SLIMBUS1_A_CTL`, TLMM).
 
 ### Bus management
 

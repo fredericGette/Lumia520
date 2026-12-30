@@ -37,7 +37,7 @@ It doesn't communicate with any other device.
 
 | Index | Physical address | Length | Comment |
 |-------|------------------|--------|---------|
-| 0 | ? (ACPI `_CRS`) | ? | PRNG registers. Probably 0x1A500000 (`MSM_PRNG_PHYS` on MSM8960/8930 Linux kernels) ? |
+| 0 | ? (ACPI `_CRS`) | ? | PRNG registers. Probably 0x1A500000 (`PRNG_DATA_OUT` in the MSM8930 register list, `MSM_PRNG_PHYS` on MSM8960/8930 Linux kernels) ? |
 | — | 0x00900000 (hardcoded) | 0x4000 | Clock controller (GCC), see [Clock](#clock) |
 
 PRNG registers used (same layout as the Linux `msm_rng.c` driver):  

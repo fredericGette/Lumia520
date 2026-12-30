@@ -110,19 +110,19 @@ The kernel logs its memory pools and its static mappings. Every range is mapped 
 
 | Address | Size | Use |
 |---------|------|-----|
-| `0x00100000`, `0x00200000` | `0x100000` each | RPM message RAM (`0x00108000`) in the first one |
-| `0x00300000`, `0x00400000`, `0x00500000`, `0x00600000`, `0x00C00000` | `0x4000` each | SSBI2 of the PMIC (`0x00300000`, `0x00500000`) |
+| `0x00100000`, `0x00200000` | `0x100000` each | RPM message RAM (`0x00108000`) in the first one, MPM (`MPM_*`) in the second one |
+| `0x00300000`, `0x00400000`, `0x00500000`, `0x00600000`, `0x00C00000` | `0x4000` each | SSBI2 of the PMIC (`0x00300000`, `0x00500000`), and of a second PMIC arbiter (`PA2_SSBI2_CTL` at `0x00600000`, `PA2_SSBI2_CMD` at `0x00C00000`) |
 | `0x00700000` | `0x10000` | Security controller / QFPROM |
 | `0x00800000` | `0x4000` | TLMM (GPIO) |
 | `0x00900000` | `0x4000` | Clock controller |
-| `0x00A00000`, `0x00D00000` | `0x100000` each | ? |
-| `0x01000000`, `0x01100000`, `0x01200000`, `0x01300000`, `0x01400000`, `0x01500000` | `0x4000` each | Hardware mutexes (`0x01200604`) |
-| `0x05200000` | `0x4000` | ? |
+| `0x00A00000`, `0x00D00000` | `0x100000` each | DDR controllers (`EBI1_CH0_*`, `EBI1_CH1_*`) |
+| `0x01000000`, `0x01100000`, `0x01200000`, `0x01300000`, `0x01400000`, `0x01500000` | `0x4000` each | SPDM (`SPDM_*`, the first two), hardware mutexes (`SFPB_MUTEX_MUTEX_REG0`, `0x01200604`), then the bus fabrics: system (`SFAB_*`), apps (`AFAB_*`) and Daytona (`DAY_*`) |
+| `0x05200000` | `0x4000` | Bus fabric (`FABRIC_ID_REVISION_REG0`), the one of the multimedia subsystem ? |
 | `0x08800000` | `0x100000` | Q6FW: control registers of the [processor](#processors) of the AMSS firmware |
 | `0x08900000` | `0x100000` | Q6SW: control registers of the processor of this image. Interrupt controller at `0x08990000` |
-| `0x08A00000` | `0x100000` | Modem subsystem ? |
-| `0x08B00000` | `0x20000` | Modem subsystem. `0x08B00000` = enable register of the two processors (`MSS_ENABLE` in Linux) |
-| `0x08C00000` | `0x80000` | Modem subsystem ? |
+| `0x08A00000` | `0x100000` | Modem subsystem: starts with the GPS / GNSS registers (`RC_CONTROL`, `RC_GPS_ON`) |
+| `0x08B00000` | `0x20000` | Modem subsystem. `0x08B00000` = enable register of the two processors (`MSS_ENABLE`) |
+| `0x08C00000` | `0x80000` | Modem subsystem: radio registers (`TQ0_ENABLE`, `RXFE_*`, `TX_*`) |
 | `0x12400000` | `0x100000` | A2 BAM (`0x124C2000`, modem data, see [qcbamdmux8930.sys](../../drivers/qcbamdmux8930.md)) |
 | `0x12500000`, `0x12540000` | `0x10000` each | USB controller (`0x12500000`) |
 | `0x12560000` | `0x4000` | Crypto engine 2 |
@@ -130,7 +130,7 @@ The kernel logs its memory pools and its static mappings. Every range is mapped 
 | `0x18360000` | `0x4000` | ? |
 | `0x18500000` | `0x4000` | Crypto engine |
 | `0x1A000000–0x1A2FFFFF` | `0x300000` | GSBI8–10 |
-| `0x1A400000` | `0x4000` | ? |
+| `0x1A400000` | `0x4000` | TCSR (`TCSR_*`: interrupt and DMA multiplexers, fabric configuration) |
 | `0x1A500000` | `0x1000` | Random number generator |
 | `0x2A030000` | `0x10000` | System IMEM |
 | `0x80000000` | `0x200000` | Shared memory (SMEM) |

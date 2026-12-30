@@ -4,7 +4,7 @@ The `RPM` image is the firmware of the **Resource Power Manager**, the small **A
 
 From then on the RPM runs alone on the ARM7, from the **RPM code RAM** (`0x20000`–`0x44000`). It owns the resources that several processors share: the PMIC regulators (PM8038), the XO clocks, the bus fabrics, the DDR clock, and the chip-wide low power modes (**XO shutdown** and **VDD min**). The other processors ("masters": the Krait/apps, the modem, the LPASS Hexagon and the RIVA/WCNSS) can't touch these resources directly. They send **requests** through the [message RAM](#message-ram) and an interrupt, and the RPM aggregates the votes of all masters.
 
-This page is reverse-engineered from a dump of the `RPM` partition of the Lumia 520. Nothing has been tested on a phone. Most function names come from a symbolized **MSM8960 / PM8921** RPM image that was matched against this one (`apply_rpm_symbols.py`), so a few names still say `PM8921` where the code is the PM8038 version. The names `rbcpr_init`, `rbcpr_process_recommendation`, `clk_regime_init` and `vddcx_corner_fuse_adjust` were given by hand: the MSM8960 image has no equivalent.
+This page is reverse-engineered from a dump of the `RPM` partition of the Lumia 520. Nothing has been tested on a phone. Most function names come from a symbolized **APQ8064 / PM8921** RPM image (its source paths are `8064`) that was matched against this one (`apply_rpm_symbols.py`), so a few names still say `PM8921` where the code is the PM8038 version. The names `rbcpr_init`, `rbcpr_process_recommendation`, `clk_regime_init` and `vddcx_corner_fuse_adjust` were given by hand: the APQ8064 image has no equivalent. The structures and the resource ids below were also checked against the symbolized `RPM.elf` of an **MSM8960** release (build `0x010100A4`): the two reference images only differ in a few resource slots.
 
 ## Loading the image in IDA
 
@@ -71,7 +71,7 @@ The reset vector (`0x20020`, ARM):
 
 | Step | Function | Role |
 |------|----------|------|
-| 1 | `rpm_ram_init` (`0x3633C`) | Redirects the vectors (`0x43FE0`), sets bit 6 of the clock register `0x9027E0`, **clears the whole message RAM** (`0x108000`, `0x6000` bytes), copies the `RW` data |
+| 1 | `rpm_ram_init` (`0x3633C`) | Redirects the vectors (`0x43FE0`), sets bit 6 of the clock register `0x9027E0` (`RPM_MSG_RAM_HCLK_CTL`), **clears the whole message RAM** (`0x108000`, `0x6000` bytes), copies the `RW` data |
 | 2 | `xpu_init` | Empty |
 | 3 | `sleep_early_init` (`0x3F53C`) | Writes the [sleep statistics](#sleep-statistics) header at `0x10DD00`, and picks the VDD min sleep voltage of rail 0 from the QFPROM (`0x7000C0` bits 29–31: 500 mV for values 1–4, else 650 mV) |
 | 4 | `vddcx_corner_fuse_adjust` (`0x3F44C`) | Applies the [VDDCX corner fuses](#vddcx-corners-and-rbcpr) |
@@ -101,7 +101,7 @@ REX runs `rpm_init` (`0x360C8`) once, then loops in the idle task (`"REX Idle Ta
 
 ## Masters
 
-The firmware serves **4 masters** (the MSM8960 layout reserves 5). Each one has a request handler and a "set changer" (the object that switches between the active and the sleep set), created by `RPMFW_TargetCfg_CreateRequestHandlers` / `RPMFW_TargetCfg_CreateSetChangers`:
+The firmware serves **4 masters** (the MSM8960 and APQ8064 layouts reserve 5: the fifth one is the DSPS, the sensor processor, on the MSM8960). Each one has a request handler and a "set changer" (the object that switches between the active and the sleep set), created by `RPMFW_TargetCfg_CreateRequestHandlers` / `RPMFW_TargetCfg_CreateSetChangers`:
 
 | Master | Name | Handler / changer | Interrupt from the master | Interrupt to the master (`0x63040`) | Wake-up interrupt (`0x63040`) |
 |-------:|------|-------------------|--------------------------:|-------------------------------------|-------------------------------|
@@ -114,7 +114,7 @@ Each master gives two **configuration sets**: the **active** set (0, `Primary_Ac
 
 ## Message RAM
 
-The message RAM is at **`0x108000`–`0x10E000`** (24 KB). The RPM clears it at reset. The layout matches the MSM8960 `RPMMessageRAMLayout` type, except that this firmware has 4 masters and an 8 KB log buffer:
+The message RAM is at **`0x108000`–`0x10E000`** (24 KB). The RPM clears it at reset. The layout matches the `RPMMessageRAMLayout` type of the MSM8960 and APQ8064 images, except that this firmware has 4 masters (they have 5), an 8 KB log buffer (6 KB there) and its own [request offsets](#resources):
 
 | Range | Content |
 |-------|---------|
@@ -134,7 +134,7 @@ Written by the RPM, read by the masters:
 
 | Offset | Size | Content |
 |-------:|-----:|---------|
-| 0x00 | 12 | RPM version: major **3**, minor **0**, build **`0x010100C1`** (`RPM_SetLocalVersion` with master 4 = the RPM itself). The MSM8960 image has build `0x010100A8` |
+| 0x00 | 12 | RPM version: major **3**, minor **0**, build **`0x010100C1`** (`RPM_SetLocalVersion` with master 4 = the RPM itself). The reference images have builds `0x010100A4` (MSM8960) and `0x010100A8` (APQ8064) |
 | 0x0C | 12 | Supported resources: one bit per [resource id](#resources) (96 bits) |
 | 0x1C | 4 | Status sequence number |
 | 0x20… | | Status of each resource, at the offset of the table `0x3A52E` (`RPM_CTL` at 0x20, `CXO_CLK` 0x24, …, PM8038 `S1` at 0x7C, …, `VDDCX_CORNER` at 0x1B4) |
@@ -152,14 +152,18 @@ Each master block is `0xA00` bytes, at `0x108400 + 0xA00 × m`:
 | 0x05C | 12 | `Resource_Ind_Ack` |
 | 0x200 | 0x2A4 | **Request** data: one slot per resource, at the offset of the table `ResourceOffsetTable` (`0x3A478`) |
 | 0x5D0 | 8 | vMPM wake-up time and sleep duration of the master (`RPM_GetWakeupTime`) |
-| 0x5D8… | | vMPM enable, detect, polarity, clear and status masks (`vmpm_*`) |
+| 0x5D8 | 32 | vMPM masks written by the master, 8 bytes each: `vmpm_enable`, `vmpm_detect_ctl` (0x5E0), `vmpm_polarity` (0x5E8), `vmpm_clear` (0x5F0) |
 | 0x600 | 0x2A4 | **Acknowledge** data (same layout as the request) |
+| 0x9D8 | 24 | vMPM acknowledge of `vmpm_enable`, `vmpm_detect_ctl` (0x9E0) and `vmpm_polarity` (0x9E8) |
+| 0x9F8 | 8 | `vmpm_status`: the pending wake-up interrupts, given by the RPM |
+
+The vMPM addresses of each master are in the table at `0x38398` (`vmpm_masters_info`, 44 bytes per master).
 
 A request goes like this. The master writes the new values in its request slots, sets the matching `Resource_Ind_Req` bits and `Change_Req`, then raises its interrupt to the RPM. `RPMFW_ISR` queues the master's request handler. The handler hands each resource to its driver, writes the acknowledge, then raises the master's interrupt. `RPM_ReqIsClear` / `RPM_AckIsClear` test that `Change_*` and the 3 `Resource_Ind_*` words are 0.
 
 ## Resources
 
-The resource ids are those of the `DAL_rpm_ResourceType` enum of the MSM8960 image (91 ids here, 90 there). Only the ids that have a slot in `ResourceOffsetTable` are valid:
+The resource ids are those of the `DAL_rpm_ResourceType` enum, which is identical in the MSM8960 and APQ8064 images (91 ids here, 90 there) and contains the PM8038 names used below. Only the ids that have a slot in `ResourceOffsetTable` are valid:
 
 | Id | Resource | Request size | Driver |
 |---:|----------|-----:|--------|
@@ -172,7 +176,7 @@ The resource ids are those of the `DAL_rpm_ResourceType` enum of the MSM8960 ima
 | 7 | `QDSS_CLK` | 4 | NPA `/clk/qdss` |
 | 8–14 | `APPS_FABRIC_CLK`, `SYSTEM_FABRIC_CLK`, `MM_FABRIC_CLK`, `DAYTONA_FABRIC_CLK`, `SFPB_CLK`, `CFPB_CLK`, `MMFPB_CLK` | 4 | NPA `/clk/bus/afab`, `sfab`, `mmfab`, `dfab`, `sfpb`, `cfpb`, `mmfpb` |
 | 16 | `EBI1_CLK` | 4 | NPA `/clk/mem/ebi1` (DDR clock) |
-| 18–29 | `APPS_`/`SYS_`/`MMSS_FABRIC_CFG_HALT`, `_CFG_CLKMOD`, `_CFG_IOCTL`, `_ARB` | 4–80 | ICB (`icb_ll_init_cb`) |
+| 18–29 | `APPS_`/`SYS_`/`MMSS_FABRIC_CFG_HALT`, `_CFG_CLKMOD`, `_CFG_IOCTL`, `_ARB` | 8, 12, 4, then 24 / 80 / 44 for `_ARB` | ICB (`icb_ll_init_cb`) |
 | 30–35 | PM8038 `S1`–`S6` | 8 | `S1` = NPA `/legacy/railway/vddcx`; `S2`, `S4` = PMIC NPA nodes; others = PMIC driver |
 | 36–62 | PM8038 `L1`–`L27` | 8 | `L23` = PMIC NPA node; `L24` = NPA `/legacy/railway/vddmx`; others = PMIC driver |
 | 63, 64 | PM8038 `CLK1`, `CLK2` | 8 | No driver registration found |
@@ -182,9 +186,11 @@ The resource ids are those of the `DAL_rpm_ResourceType` enum of the MSM8960 ima
 | 82, 83 | `USB_OTG_SWITCH`, `HDMI_SWITCH` | 4 | No driver registration found |
 | 87 | `VDDCX_CORNER` | 4 | NPA `/vreg/vddcx` (railway corner) |
 
-The other ids (`RBCPR_CLK` 15 — registered for NPA `/clk/rbcpr`, but the registration fails since the id has no slot —, `APPS_L2_CACHE_CTL` 17, `DDR_DMM` 84, `EBI1_CH0/1_RANGE` 85/86, `LOW_POWER_LED` 88, `LOW_POWER_GPIO` 89, and 90) have no slot. A driver registers its resources with `DalRPMFW_RegisterDriver` (a callback per request) or `DalRPMFW_RegisterNPADriver`. The latter forwards each master's vote to an NPA resource through one NPA client per master (`RPMFW_Drivers_RegisterNPADriver`).
+The other ids (`RBCPR_CLK` 15 — registered for NPA `/clk/rbcpr`, but the registration fails since the id has no slot —, `APPS_L2_CACHE_CTL` 17, `DDR_DMM` 84, `EBI1_CH0/1_RANGE` 85/86, `LOW_POWER_LED` 88, `LOW_POWER_GPIO` 89, and 90) have no slot. Their offset is `0xFFFF` in the table, except 88–90 where it is 0 (not filled in). A driver registers its resources with `DalRPMFW_RegisterDriver` (a callback per request) or `DalRPMFW_RegisterNPADriver`. The latter forwards each master's vote to an NPA resource through one NPA client per master (`RPMFW_Drivers_RegisterNPADriver`).
 
 The ids 30–66 follow the PM8038 numbering (`DAL_RPM_RESOURCE_PM8038_*`): they are what [qcpep8930.sys](../drivers/qcpep8930.md#pmic-requests) produces with `MapVRegPppToRpmResourceId_Pm8038_01`.
+
+The request offsets are specific to this firmware. They are the same as on the MSM8960 only for the ids 0–6 and 8–21: the `_ARB` slots are smaller here (24, 80 and 44 bytes, instead of 48, 116 and 92), which moves all the next ones. The status offsets are the same for the ids 3–65, except `QDSS_CLK`. `VDDCX_CORNER` has no slot at all in the MSM8960 and APQ8064 tables.
 
 ## Low power modes
 
@@ -199,7 +205,7 @@ The ids 30–66 follow the PM8038 numbering (`DAL_RPM_RESOURCE_PM8038_*`): they 
 | VDD min | `vdd_min_enter` / `sub_37BF8` | Same, plus lowers the rails: rail 0 to 650 mV (or 500 mV, see [Start-up](#start-up)), rail 1 to 750 mV (both 1150 mV when active) |
 | RPM halt | `rpm_halt_enter` | ARM7 halt only |
 
-The MPM ("MSM Power Manager", `mpm_*`, `HAL_MPM_V1`) does the actual XO and rail sequencing while the RPM is asleep. The vMPM (`vmpm_*`) gives each master a virtual copy of the MPM wake-up interrupts in its message RAM area (`0x5D8…`). It forwards the wake-up interrupts to the apps processor with `0x800` written to `0x63040` (`send_apss_vmpm_interrupt`).
+The MPM ("MSM Power Manager", `mpm_*`, `HAL_MPM_V1`) does the actual XO and rail sequencing while the RPM is asleep. The vMPM (`vmpm_*`) gives each master a virtual copy of the MPM wake-up interrupts in its message RAM area (`0x5D8…` for the masks, `0x9F8` for the status, see [Per-master area](#per-master-area)). It forwards the wake-up interrupts to the apps processor with `0x800` written to `0x63040` (`send_apss_vmpm_interrupt`).
 
 ### Sleep statistics
 
@@ -229,7 +235,7 @@ The VDDCX rail (PM8038 `S1`) has 3 voltage corners. `vddcx_corner_fuse_adjust` l
 
 The fuse value is a 5-bit signed number of 12.5 mV steps. Only negative values are accepted: a positive one is a fatal error.
 
-The Lumia 520 RPM also runs **RBCPR** (Rapid Bridge Core Power Reduction): a hardware block that measures the silicon speed and recommends a higher or lower VDDCX voltage. `rbcpr_init` reads the per-corner calibration, registers railway callbacks on `/vreg/vddcx` (before / after each corner change) and enables it. `rbcpr_process_recommendation` applies a recommendation within the corner limits, and logs it (event `0x32`). In the MSM8960 image RBCPR is only a stub (`rbcpr_is_enabled`, `rbcpr_update`).
+The Lumia 520 RPM also runs **RBCPR** (Rapid Bridge Core Power Reduction): a hardware block that measures the silicon speed and recommends a higher or lower VDDCX voltage. `rbcpr_init` reads the per-corner calibration, registers railway callbacks on `/vreg/vddcx` (before / after each corner change) and enables it. `rbcpr_process_recommendation` applies a recommendation within the corner limits, and logs it (event `0x32`). In the MSM8960 and APQ8064 images RBCPR is only a stub (`rbcpr_is_enabled`, `rbcpr_update`).
 
 RBCPR keeps statistics in the message RAM at **`0x10DB00`** (`0x9C` bytes, the block that [qcpep8930.sys](../drivers/qcpep8930.md#physical-memory) maps):
 
@@ -277,14 +283,14 @@ The interrupts *to* the masters are bits of `0x63040` (and `0x63044` for the RIV
 | Address | Use |
 |---------|-----|
 | `0x60000` | RPM QGIC (interrupt controller) |
-| `0x62004` | Timer, recorded in each log entry |
-| `0x62040` | RPM watchdog / timer block (also programmed with the sleep time before a halt) |
-| `0x63004` | Halt: written 1 by `rpm_halt_enter` |
-| `0x63008` | Control bits changed around the halt and by `dog_init` |
-| `0x63040`, `0x63044` | Interrupts to the masters (IPC) |
+| `0x62004` | Timer (`RPM_TMR0_CNT`), recorded in each log entry |
+| `0x62040` | Second RPM timer (`RPM_TMR1_MTCH`), followed by the RPM watchdog (`RPM_WDOG_RESET` at `0x62060`) (also programmed with the sleep time before a halt) |
+| `0x63004` | `RPM_PROC_BUS_CLK_OFF_CTL`. Halt: written 1 by `rpm_halt_enter` |
+| `0x63008` | `RPM_TIMERS_CLK_OFF_CTL`. Control bits changed around the halt and by `dog_init` |
+| `0x63040`, `0x63044` | `RPM_GPO_WDSET0`, `RPM_GPO_WDSET1`: interrupts to the masters (IPC). `0x63060` and `0x63064` are the matching clear registers (`RPM_GPO_WDCLR0`, `RPM_GPO_WDCLR1`) |
 | `0x108000` | [Message RAM](#message-ram) |
-| `0x700428`–`0x700430`, `0x7000C0` | QFPROM: VDDCX corner fuses, VDD min voltage selection |
-| `0x802054` | TLMM hardware revision |
+| `0x700428`–`0x700430`, `0x7000C0` | QFPROM: VDDCX corner fuses (`QFPROM_RAW_SPARE_REG24_ROW0`, `QFPROM_RAW_SPARE_REG25_ROW0`), VDD min voltage selection (`QFPROM_RAW_PTE_ROW1_LSB`) |
+| `0x802054` | TLMM hardware revision (`HW_REVISION_NUMBER`) |
 | `0x900000`… | Clock controller (GCC): PLLs, fabric clock muxes (`HAL_clk_*`) |
 
 ## See also
