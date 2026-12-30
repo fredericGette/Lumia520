@@ -26,7 +26,9 @@ It stops there: [`MpParkDxe`](../uefi.md#second-krait-core), a UEFI driver, star
 
 ## Prerequisites
 
-- A Windows PC with [Git for Windows](https://gitforwindows.org/) (the commands below are for **Git Bash**) and Python 3.
+- A PC with Python 3 and one of:
+  - Windows with [Git for Windows](https://gitforwindows.org/) (the commands for Windows are for **Git Bash**),
+  - Linux (tested on Ubuntu 24.04).
 - About 4 GB of free disk space, plus the size of the eMMC image.
 - `PBL.BIN`: the 128 KiB of the Boot ROM, see [Dump the Boot ROM](../../boot_rom_dump/README.md).
 - `eMMC.img`: a raw image of the **whole eMMC** (with its GPT), read in [mass storage mode](../sbl3.md#mass-storage-mode) with a tool like [Win32DiskImager](https://sourceforge.net/projects/win32diskimager/).
@@ -38,6 +40,8 @@ It stops there: [`MpParkDxe`](../uefi.md#second-krait-core), a UEFI driver, star
 > An eMMC image contains personal data and the identifiers of the phone. Don't publish it.
 
 ## Build QEMU
+
+### On Windows
 
 Everything stays in one folder, nothing is installed in Windows. Copy the content of [tools](./tools) to a new folder with a short path without spaces, and open Git Bash in it.
 
@@ -71,11 +75,50 @@ bash build.sh
 
 The first build takes about 20 minutes on a 4-core PC. `build.sh` configures QEMU the first time only. After a change in `src`, run it again: only the changed files are compiled.
 
+### On Linux
+
+`build.sh` is for Windows only: on Linux, QEMU is built with the compiler and the libraries of the distribution. Copy the content of [tools](./tools) to a new folder and open a terminal in it.
+
+1. Install the compiler and the libraries (Ubuntu or Debian):
+
+```sh
+sudo apt install build-essential curl ninja-build pkg-config python3-venv libglib2.0-dev libfdt-dev
+```
+
+2. Download and extract the source code of QEMU 11.2.0, then apply the patch:
+
+```sh
+mkdir -p src build
+curl -fLO https://download.qemu.org/qemu-11.2.0.tar.xz
+tar xJf qemu-11.2.0.tar.xz -C src --strip-components=1
+patch -d src -p1 --binary < lumia520-qemu-11.2.0.patch
+```
+
+3. Configure and build `build/qemu-system-arm`:
+
+```sh
+cd build
+../src/configure --target-list=arm-softmmu --without-default-features \
+    --enable-system --enable-tcg --without-default-devices --with-devices-arm=lumia520 --disable-docs
+ninja qemu-system-arm
+cd ..
+```
+
+After a change in `src`, run only `ninja -C build qemu-system-arm` again.
+
 ## Run
 
 ```sh
 python run.py PBL.BIN eMMC.img
 ```
+
+On Linux, the command is `python3`, and the path of QEMU must be given (`run.py` looks for the Windows one by default):
+
+```sh
+python3 run.py PBL.BIN eMMC.img --qemu build/qemu-system-arm
+```
+
+On Linux, `QMP: [Errno 104] Connection reset by peer` at the end is harmless: QEMU has closed.
 
 The eMMC image is **never modified**: what the phone writes goes to a temporary file, lost at the end. The changes made during a run (UEFI variables, charge log…) are therefore forgotten.
 
@@ -111,7 +154,7 @@ For example, `--machine battery=3300` shows the reaction of [SBL1](../sbl1.md) t
 python run.py PBL.BIN eMMC.img --gdb --seconds 3600
 ```
 
-The phone is stopped before its first instruction. In another Git Bash, start `toolchain/msys64/ucrt64/bin/gdb-multiarch.exe` (add its folder to the `PATH`). Each CPU is an _inferior_: 1 = Krait, 2 = ARM7. This stops at the first instruction of SBL1:
+The phone is stopped before its first instruction. In another Git Bash, start `toolchain/msys64/ucrt64/bin/gdb-multiarch.exe` (add its folder to the `PATH`). On Linux, add `--qemu build/qemu-system-arm` to the command above, and start `gdb-multiarch` (package of the same name) in another terminal. Each CPU is an _inferior_: 1 = Krait, 2 = ARM7. This stops at the first instruction of SBL1:
 
 ```
 set architecture armv7
@@ -155,7 +198,7 @@ All the registers are in `src/hw/arm/lumia520.c`. A register without a model ret
 ## Files
 
 - [lumia520-qemu-11.2.0.patch](./tools/lumia520-qemu-11.2.0.patch) — all the changes to QEMU 11.2.0.
-- [build.sh](./tools/build.sh) — configures and builds QEMU.
+- [build.sh](./tools/build.sh) — configures and builds QEMU on Windows.
 - [run.py](./tools/run.py) — boots the phone and reports the stages reached.
 
 ## See also
