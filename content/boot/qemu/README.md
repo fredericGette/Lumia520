@@ -135,7 +135,7 @@ The eMMC image is **never modified**: what the phone writes goes to a temporary 
 | `--peek ADDRESS:SIZE` | Shows some physical memory at the end |
 | `--gdb` | Waits for a [debugger](#debug-with-gdb) |
 | `--icount` | One thread, time counted in instructions: slower but repeatable (tested up to `uefi`) |
-| `-- …` | Other options, given to QEMU |
+| `-- …` | Other options, given to QEMU. The options of `run.py` must then be before `PBL.BIN` |
 
 ### Machine options
 
@@ -172,6 +172,16 @@ The addresses are the ones of the pages of the [boot stages](../README.md#bootlo
 > [!TIP]
 > Several stages use the same addresses one after the other (SBL1 then TZ at `0x2A000000`). To debug TZ or the UEFI, first stop at the start of the wanted stage, then set the other breakpoints.
 
+## Reset the phone
+
+`run.py` gives `-no-reboot` to QEMU, which therefore stops at the first reset. To let the phone start again:
+
+```sh
+python run.py --keep PBL.BIN eMMC.img -- -action reboot=reset
+```
+
+The two CPUs start again from the Boot ROM, and the IMEM is kept. With the [download mode cookie](../sbl3.md#download-mode) in the IMEM before a reset, SBL3 clears it and doesn't start the UEFI.
+
 ## What is emulated
 
 All the registers are in `src/hw/arm/lumia520.c`. A register without a model returns the last value written, 0 at first: that's enough for most of the clock and pin settings.
@@ -181,7 +191,8 @@ All the registers are in `src/hw/arm/lumia520.c`. A register without a model ret
 | eMMC (SDC1) | Reads and writes, through the FIFO or the DMA (BAM). RPMB partition |
 | Crypto engines | SHA-1, SHA-256, AES ECB/CBC/CTR, through the registers or the data mover (ADM) |
 | PMIC (PM8038) | Registers, battery and charger detection, ADC, battery gauge |
-| Timers | ARM7, Krait and TZ timers, slow clock |
+| Timers | ARM7, Krait and TZ timers, slow clock. The Krait timers raise their interrupts: 17 (DGT) and 18 (GPT) |
+| Watchdog of the Krait | At `0x0200A038` and `0x0208A038`. The bark raises the interrupt 20, the bite [resets the phone](#reset-the-phone) |
 | Display | Answers of the panel (DSI) only. The screen is the memory at `0x80400000` (480 × 800, 32 bits) |
 | USB | A controller without cable |
 | Others | Interrupt controller, serial port (output), random number generator, frequency meter |
@@ -190,6 +201,7 @@ All the registers are in `src/hw/arm/lumia520.c`. A register without a model ret
 
 - Made-up values: hardware AES key (zeroes), most of the fuses, registers of the PMIC at power-on, manufacturer of the SDRAM, number of BAM pipes, EXT_CSD of the eMMC (except its size).
 - PLL locks, SDRAM calibration and similar status bits are always "done". The watchdog of the ARM7 never expires.
+- The bite of the Krait watchdog always resets the phone, and the memories (SDRAM, IMEM) keep their content after any reset. Not checked on a phone. A bark or bite time of 0 is ignored.
 - The RPMB partition is blank, without a key, at each start: an eMMC image doesn't include it.
 - The panel always answers with the ID `E3 85 C0`, the one [read on a Lumia 520](../../drivers/oempanel.md).
 - The battery ID (730 mV) and the thermistor (20 to 25 °C) are values accepted by the drivers.
