@@ -21,10 +21,972 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/Kconfig b/hw/arm/Kconfig
  config DIGIC
      bool
      default y
+diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520-usb.c b/hw/arm/lumia520-usb.c
+--- a/hw/arm/lumia520-usb.c	1970-01-01 01:00:00.000000000 +0100
++++ b/hw/arm/lumia520-usb.c	2026-12-30 22:53:22.148234683 +0100
+@@ -0,0 +1,938 @@
++/*
++ * USB controller of the Lumia 520 (ChipIdea core, device mode only), linked to
++ * the PC by the USB/IP protocol.
++ *
++ * QEMU is the USB/IP server: the PC attaches the phone with "usbip attach",
++ * and sees it as a real USB device. High speed only, no isochronous transfers.
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++#include "qemu/osdep.h"
++#include "qemu/bswap.h"
++#include "qemu/cutils.h"
++#include "qemu/error-report.h"
++#include "qemu/main-loop.h"
++#include "qemu/queue.h"
++#include "qemu/timer.h"
++#include "qemu/units.h"
++#include "qapi/error.h"
++#include "chardev/char-fe.h"
++#include "system/address-spaces.h"
++#include "system/memory.h"
++#include "system/physmem.h"
++#include "lumia520-usb.h"
++
++#define R(a) (u->r[(a) >> 2])
++
++enum {                                  /* registers */
++    ID = 0x000, GPTIMER0LD = 0x080, GPTIMER0CTRL = 0x084, GPTIMER1LD = 0x088,
++    GPTIMER1CTRL = 0x08C, CAPLENGTH = 0x100, HCSPARAMS = 0x104,
++    HCCPARAMS = 0x108, DCIVERSION = 0x120, DCCPARAMS = 0x124, USBCMD = 0x140,
++    USBSTS = 0x144, USBINTR = 0x148, DEVICEADDR = 0x154, EPLISTADDR = 0x158,
++    ULPI_VIEWPORT = 0x170, PORTSC = 0x184, OTGSC = 0x1A4, USBMODE = 0x1A8,
++    EPSETUPSTAT = 0x1AC, EPPRIME = 0x1B0, EPFLUSH = 0x1B4, EPSTAT = 0x1B8,
++    EPCOMPLETE = 0x1BC, EPCTRL0 = 0x1C0,
++};
++
++#define CMD_RS          (1u << 0)
++#define CMD_RST         (1u << 1)
++#define CMD_SUTW        (1u << 13)      /* setup tripwire */
++#define STS_UI          (1u << 0)       /* transfer done, or setup packet */
++#define STS_PCI         (1u << 2)       /* port change */
++#define STS_URI         (1u << 6)       /* bus reset */
++#define STS_TI0         (1u << 24)
++#define PORT_FIXED      0xF0000000      /* type of PHY, kept as written */
++#define OTG_STATUS      0x007F0000      /* write 1 to clear */
++#define OTG_ENABLE      0x7F000000
++#define TOKEN_ACTIVE    0x80
++#define TOKEN_HALTED    0x40
++#define TOKEN_BUF_ERR   0x20
++#define TOKEN_IOC       (1u << 15)
++#define NUM_EP          16              /* assumed */
++
++/* Errors of USB/IP: those of Linux, whatever the PC */
++#define E_PIPE          (-32)
++#define E_PROTO         (-71)
++#define E_OVERFLOW      (-75)
++#define E_CONNRESET     (-104)
++#define NAK             1               /* the phone isn't ready */
++
++#define MAX_URB         (16 * MiB)
++#define DEV_SIZE        312
++#define HDR_SIZE        48
++
++typedef struct Urb {                    /* one transfer asked by the PC */
++    QTAILQ_ENTRY(Urb) next;
++    uint32_t seq, len, pos;
++    uint8_t setup[8];
++    uint8_t *data;
++    enum { SETUP, DATA, STATUS } stage; /* endpoint 0 */
++    bool in, zlp;
++    bool internal;                      /* from our own enumeration */
++} Urb;
++
++typedef struct Endpoint {               /* one direction */
++    uint32_t qh, td;                    /* addresses */
++    uint32_t next, token, page[5];
++    uint32_t left, done, mps;
++    bool zlt;                           /* ends with a zero-length packet */
++    bool warned;
++} Endpoint;
++
++typedef struct GpTimer {
++    Lumia520Usb *u;
++    int64_t start;
++    QEMUTimer *alarm;
++} GpTimer;
++
++struct Lumia520Usb {
++    MemoryRegion mr;
++    uint32_t r[0x400];
++    uint8_t ulpi[256];
++    qemu_irq irq;
++    Endpoint ep[2 * NUM_EP];            /* 0-15 OUT, 16-31 IN, as in EPPRIME */
++    GpTimer gpt[2];
++
++    CharFrontend chr;
++    bool plugged;                       /* there is a link: the cable is in */
++    bool attached;                      /* the PC has imported the device */
++    bool closing;                       /* once everything is sent */
++    GByteArray *rx, *tx;
++    QEMUBH *tx_bh, *close_bh;
++    guint tx_watch;
++    QTAILQ_HEAD(, Urb) urbs[2 * NUM_EP]; /* endpoint 0: only the first one */
++
++    enum { IDLE, RESET, RECOVER, GET_DESC, SET_ADDR, SETTLE } step;
++    QEMUTimer *step_timer, *giveup_timer;
++    uint32_t op;                        /* USB/IP request to answer */
++    uint8_t desc[18];
++};
++
++static void usb_run(Lumia520Usb *u, unsigned i);
++
++/* ---- interrupts, timers ---- */
++
++static void usb_irq(Lumia520Usb *u)
++{
++    qemu_set_irq(u->irq, (R(USBSTS) & R(USBINTR)) ||
++                 (R(OTGSC) & OTG_STATUS & (R(OTGSC) >> 8)));
++}
++
++static void usb_event(Lumia520Usb *u, uint32_t sts)
++{
++    R(USBSTS) |= sts;
++    usb_irq(u);
++}
++
++/* Count down in microseconds. Control: run 31, reload 30, repeat 24 */
++static uint32_t gpt_read(Lumia520Usb *u, int i)
++{
++    uint32_t ld = R(GPTIMER0LD + 8 * i) & 0xFFFFFF, c = R(GPTIMER0CTRL + 8 * i);
++    uint64_t us;
++
++    if (!(c & 1u << 31)) {
++        return c;
++    }
++    us = (qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) - u->gpt[i].start) / 1000;
++    us = c & 1 << 24 ? us % (ld + 1ull) : MIN(us, ld);
++    return (c & 0x81000000) | (ld - (uint32_t)us);
++}
++
++static void gpt_alarm(void *opaque)
++{
++    GpTimer *t = opaque;
++    Lumia520Usb *u = t->u;
++    int i = t - u->gpt;
++
++    if (R(GPTIMER0CTRL + 8 * i) & 1 << 24) {
++        t->start += ((R(GPTIMER0LD + 8 * i) & 0xFFFFFF) + 1) * 1000ll;
++        timer_mod(t->alarm, t->start +
++                  ((R(GPTIMER0LD + 8 * i) & 0xFFFFFF) + 1) * 1000ll);
++    } else {
++        R(GPTIMER0CTRL + 8 * i) = 0;
++    }
++    usb_event(u, STS_TI0 << i);
++}
++
++static void gpt_write(Lumia520Usb *u, int i, uint32_t v)
++{
++    GpTimer *t = &u->gpt[i];
++    uint32_t ld = R(GPTIMER0LD + 8 * i) & 0xFFFFFF;
++    uint32_t left = v & 1 << 30 ? ld : gpt_read(u, i) & 0xFFFFFF;
++
++    R(GPTIMER0CTRL + 8 * i) = (v & 0x81000000) | MIN(left, ld);
++    if (v & 1u << 31) {
++        t->start = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) -
++                   (ld - MIN(left, ld)) * 1000ll;
++        timer_mod(t->alarm, t->start + (ld + 1) * 1000ll);
++    } else {
++        timer_del(t->alarm);
++    }
++}
++
++/* ---- data sent to the PC: always from the main loop, never blocking ---- */
++
++static void tx_flush(Lumia520Usb *u);
++
++static gboolean tx_ready(void *do_not_use, GIOCondition cond, void *opaque)
++{
++    Lumia520Usb *u = opaque;
++
++    u->tx_watch = 0;
++    tx_flush(u);
++    return G_SOURCE_REMOVE;
++}
++
++static void tx_flush(Lumia520Usb *u)
++{
++    int n;
++
++    if (!u->tx->len || u->tx_watch) {
++        return;
++    }
++    n = qemu_chr_fe_write(&u->chr, u->tx->data, u->tx->len);
++    if (n > 0 && u->tx->len) {          /* emptied if the link has closed */
++        g_byte_array_remove_range(u->tx, 0, MIN(n, u->tx->len));
++    }
++    if (u->tx->len) {
++        u->tx_watch = qemu_chr_fe_add_watch(&u->chr, G_IO_OUT | G_IO_HUP,
++                                            tx_ready, u);
++        if (!u->tx_watch) {
++            g_byte_array_set_size(u->tx, 0);
++        }
++    }
++    if (u->closing && !u->tx->len) {
++        qemu_bh_schedule(u->close_bh);
++    }
++}
++
++static void tx_bh(void *opaque)
++{
++    tx_flush(opaque);
++}
++
++static void tx_add(Lumia520Usb *u, const void *p, unsigned n)
++{
++    g_byte_array_append(u->tx, p, n);
++    qemu_bh_schedule(u->tx_bh);
++}
++
++/* ---- session with the PC ---- */
++
++static void urb_free(Urb *b)
++{
++    g_free(b->data);
++    g_free(b);
++}
++
++static void urbs_drop(Lumia520Usb *u)
++{
++    for (int i = 0; i < 2 * NUM_EP; i++) {
++        Urb *b;
++
++        while ((b = QTAILQ_FIRST(&u->urbs[i]))) {
++            QTAILQ_REMOVE(&u->urbs[i], b, next);
++            urb_free(b);
++        }
++    }
++}
++
++/* The answers not sent yet are kept */
++static void session_end(Lumia520Usb *u)
++{
++    if (u->attached) {
++        info_report("USB: detached from the PC");
++    }
++    u->attached = false;
++    u->step = IDLE;
++    timer_del(u->step_timer);
++    timer_del(u->giveup_timer);
++    urbs_drop(u);
++}
++
++static void session_close(Lumia520Usb *u)
++{
++    session_end(u);
++    u->closing = true;
++    if (!u->tx->len) {
++        qemu_bh_schedule(u->close_bh);
++    }
++}
++
++static void close_bh(void *opaque)
++{
++    Lumia520Usb *u = opaque;
++
++    qemu_chr_fe_disconnect(&u->chr);
++}
++
++/* The phone has left the bus */
++static void usb_gone(Lumia520Usb *u)
++{
++    if (u->attached || u->step != IDLE) {
++        session_close(u);
++    }
++}
++
++static bool usb_running(Lumia520Usb *u)
++{
++    return u->plugged && (R(USBCMD) & CMD_RS) && (R(USBMODE) & 3) == 2;
++}
++
++static void op_answer(Lumia520Usb *u, bool ok)
++{
++    uint8_t b[12] = { 0 }, d[DEV_SIZE] = { 0 };
++    bool import = u->op == 0x8003;
++
++    timer_del(u->giveup_timer);
++    u->step = IDLE;
++    stw_be_p(b, 0x0111);
++    stw_be_p(b + 2, u->op & 0x7FFF);
++    if (import) {
++        stl_be_p(b + 4, ok ? 0 : 4);    /* 4: no such device */
++    } else {
++        stl_be_p(b + 8, ok);            /* number of devices */
++    }
++    tx_add(u, b, import ? 8 : 12);
++    if (!ok) {
++        return;
++    }
++    pstrcpy((char *)d, 256, "/sys/devices/lumia520/usb1/1-1");
++    pstrcpy((char *)d + 256, 32, "1-1");
++    stl_be_p(d + 288, 1);               /* bus, device, high speed */
++    stl_be_p(d + 292, 2);
++    stl_be_p(d + 296, 3);
++    stw_be_p(d + 300, lduw_le_p(u->desc + 8));
++    stw_be_p(d + 302, lduw_le_p(u->desc + 10));
++    stw_be_p(d + 304, lduw_le_p(u->desc + 12));
++    memcpy(d + 306, u->desc + 4, 3);
++    d[310] = u->desc[17];
++    tx_add(u, d, sizeof(d));
++    if (import) {
++        u->attached = true;
++        info_report("USB: %04x:%04x attached to the PC",
++                    lduw_le_p(u->desc + 8), lduw_le_p(u->desc + 10));
++    }
++}
++
++static void urb_done(Lumia520Usb *u, Urb *b, int status)
++{
++    if (b->internal) {
++        if (u->step == GET_DESC && !status && b->pos == sizeof(u->desc)) {
++            memcpy(u->desc, b->data, sizeof(u->desc));
++            u->step = SET_ADDR;
++            timer_mod(u->step_timer, qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + 1);
++        } else if (u->step == SET_ADDR && !status) {
++            u->step = SETTLE;
++            timer_mod(u->step_timer, qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + 10);
++        } else {
++            warn_report("USB: the enumeration failed (step %d, status %d)",
++                        u->step, status);
++            op_answer(u, false);
++        }
++    } else {
++        uint8_t h[HDR_SIZE] = { 0 };
++
++        stl_be_p(h, 3);                 /* RET_SUBMIT */
++        stl_be_p(h + 4, b->seq);
++        stl_be_p(h + 20, status);
++        stl_be_p(h + 24, b->pos);
++        tx_add(u, h, sizeof(h));
++        if (b->in) {
++            tx_add(u, b->data, b->pos);
++        }
++    }
++    urb_free(b);
++}
++
++/*
++ * Before the import, the phone gets a bus reset, then its address: the virtual
++ * controller of the PC keeps SET_ADDRESS for itself.
++ */
++static void internal_setup(Lumia520Usb *u, const uint8_t *setup, bool in,
++                           unsigned len)
++{
++    Urb *b = g_new0(Urb, 1);
++
++    memcpy(b->setup, setup, 8);
++    b->in = in;
++    b->len = len;
++    b->data = g_malloc0(len + 1);
++    b->internal = true;
++    QTAILQ_INSERT_TAIL(&u->urbs[0], b, next);
++    usb_run(u, 0);
++}
++
++static void usb_step(void *opaque)
++{
++    static const uint8_t get_desc[8] = { 0x80, 6, 0, 1, 0, 0, 18, 0 };
++    static const uint8_t set_addr[8] = { 0, 5, 2, 0, 0, 0, 0, 0 };
++    Lumia520Usb *u = opaque;
++
++    switch (u->step) {
++    case RESET:                         /* end of the reset */
++        u->step = RECOVER;
++        usb_event(u, STS_PCI);
++        timer_mod(u->step_timer, qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + 50);
++        break;
++    case RECOVER:
++        u->step = GET_DESC;
++        internal_setup(u, get_desc, true, 18);
++        break;
++    case SET_ADDR:
++        internal_setup(u, set_addr, false, 0);
++        break;
++    case SETTLE:
++        op_answer(u, true);
++        break;
++    default:
++        break;
++    }
++}
++
++static void usb_giveup(void *opaque)
++{
++    Lumia520Usb *u = opaque;
++
++    warn_report("USB: the phone doesn't answer (step %d)", u->step);
++    timer_del(u->step_timer);
++    urbs_drop(u);
++    op_answer(u, false);
++}
++
++static void enumerate(Lumia520Usb *u, uint32_t op)
++{
++    u->op = op;
++    if (!usb_running(u)) {
++        op_answer(u, false);
++        return;
++    }
++    urbs_drop(u);
++    R(DEVICEADDR) = 0;
++    R(EPSTAT) = 0;
++    u->step = RESET;
++    usb_event(u, STS_URI);
++    timer_mod(u->step_timer, qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + 10);
++    timer_mod(u->giveup_timer, qemu_clock_get_ms(QEMU_CLOCK_REALTIME) + 5000);
++}
++
++static void rx_unlink(Lumia520Usb *u, const uint8_t *p)
++{
++    uint32_t seq = ldl_be_p(p + 20);
++    uint8_t h[HDR_SIZE] = { 0 };
++
++    stl_be_p(h, 4);                     /* RET_UNLINK */
++    stl_be_p(h + 4, ldl_be_p(p + 4));
++    for (int i = 0; i < 2 * NUM_EP; i++) {
++        Urb *b, *n;
++
++        QTAILQ_FOREACH_SAFE(b, &u->urbs[i], next, n) {
++            if (b->seq == seq) {
++                QTAILQ_REMOVE(&u->urbs[i], b, next);
++                urb_free(b);
++                stl_be_p(h + 20, E_CONNRESET);
++            }
++        }
++    }
++    tx_add(u, h, sizeof(h));
++}
++
++/* Handles the first message received. Returns its size, 0 if incomplete */
++static unsigned rx_message(Lumia520Usb *u, bool *bad)
++{
++    const uint8_t *p = u->rx->data;
++    unsigned n = u->rx->len, ep, len, i;
++    bool in;
++    Urb *b;
++
++    if (!u->attached) {
++        if (n < 8 || u->step != IDLE) {
++            return 0;
++        }
++        switch (lduw_be_p(p + 2)) {
++        case 0x8005:                    /* list of the devices */
++            enumerate(u, 0x8005);
++            return 8;
++        case 0x8003:                    /* import */
++            if (n < 40) {
++                return 0;
++            }
++            u->op = 0x8003;
++            if (strncmp((const char *)p + 8, "1-1", 32)) {
++                op_answer(u, false);
++            } else {
++                enumerate(u, 0x8003);
++            }
++            return 40;
++        }
++        *bad = true;
++        return 0;
++    }
++    if (n < HDR_SIZE) {
++        return 0;
++    }
++    if (ldl_be_p(p) == 2) {
++        rx_unlink(u, p);
++        return HDR_SIZE;
++    }
++    in = ldl_be_p(p + 12);
++    ep = ldl_be_p(p + 16);
++    len = ldl_be_p(p + 24);
++    if (ldl_be_p(p) != 1 || ep >= NUM_EP || len > MAX_URB ||
++        (int32_t)ldl_be_p(p + 32) > 0) {        /* isochronous packets */
++        *bad = true;
++        return 0;
++    }
++    if (n < HDR_SIZE + (in ? 0 : len)) {
++        return 0;
++    }
++    b = g_new0(Urb, 1);
++    b->seq = ldl_be_p(p + 4);
++    b->in = in;
++    b->len = len;
++    b->zlp = ldl_be_p(p + 20) & 0x40;   /* URB_ZERO_PACKET */
++    memcpy(b->setup, p + 40, 8);
++    b->data = g_malloc0(len + 1);
++    if (!in) {
++        memcpy(b->data, p + HDR_SIZE, len);
++    }
++    i = ep ? ep + (in ? NUM_EP : 0) : 0;
++    QTAILQ_INSERT_TAIL(&u->urbs[i], b, next);
++    usb_run(u, i);
++    return HDR_SIZE + (in ? 0 : len);
++}
++
++static int link_can_read(void *opaque)
++{
++    return 65536;
++}
++
++static void link_read(void *opaque, const uint8_t *buf, int size)
++{
++    Lumia520Usb *u = opaque;
++    bool bad = false;
++    unsigned n;
++
++    if (u->closing) {
++        return;
++    }
++    g_byte_array_append(u->rx, buf, size);
++    while (u->rx->len && (n = rx_message(u, &bad))) {
++        g_byte_array_remove_range(u->rx, 0, n);
++    }
++    if (bad) {
++        warn_report("USB: request of the PC not supported, link closed");
++        session_close(u);
++    }
++}
++
++static void link_event(void *opaque, QEMUChrEvent event)
++{
++    Lumia520Usb *u = opaque;
++
++    if (event == CHR_EVENT_OPENED || event == CHR_EVENT_CLOSED) {
++        session_end(u);
++        u->closing = false;
++        qemu_bh_cancel(u->close_bh);
++        g_byte_array_set_size(u->rx, 0);
++        g_byte_array_set_size(u->tx, 0);
++        if (u->tx_watch) {
++            g_source_remove(u->tx_watch);
++            u->tx_watch = 0;
++        }
++    }
++}
++
++/* ---- endpoints ---- */
++
++static void mem_read32(uint32_t a, uint32_t *v, int n)
++{
++    physical_memory_read(a, v, 4 * n);
++    for (int i = 0; i < n; i++) {
++        v[i] = le32_to_cpu(v[i]);
++    }
++}
++
++static void mem_write32(uint32_t a, uint32_t v)
++{
++    v = cpu_to_le32(v);
++    physical_memory_write(a, &v, 4);
++}
++
++/*
++ * Queue head: capabilities +0, current descriptor +4, then a copy of it: next
++ * +8, token +C, pages +10; setup packet +28.
++ * Descriptor: next +0, token +4, pages +8.
++ */
++static void ep_load(Lumia520Usb *u, unsigned i)
++{
++    Endpoint *e = &u->ep[i];
++    uint32_t d[7];
++
++    R(EPSTAT) &= ~(1u << i);
++    if (e->next & 1) {
++        return;
++    }
++    e->td = e->next & ~0x1F;
++    mem_read32(e->td, d, 7);
++    e->next = d[0];
++    e->token = d[1];
++    memcpy(e->page, d + 2, sizeof(e->page));
++    e->left = e->token >> 16 & 0x7FFF;
++    e->done = 0;
++    mem_write32(e->qh + 4, e->td);
++    for (int j = 0; j < 7; j++) {
++        mem_write32(e->qh + 8 + 4 * j, d[j]);
++    }
++    if (e->token & TOKEN_ACTIVE) {
++        R(EPSTAT) |= 1u << i;
++    }
++}
++
++static void ep_prime(Lumia520Usb *u, unsigned i)
++{
++    Endpoint *e = &u->ep[i];
++    uint32_t q[4];
++
++    if (R(EPSTAT) & 1u << i) {
++        return;                         /* follows the list by itself */
++    }
++    e->qh = (R(EPLISTADDR) & ~0x7FF) + 0x80 * (i % NUM_EP) + 0x40 * (i / NUM_EP);
++    mem_read32(e->qh, q, 4);
++    e->mps = q[0] >> 16 & 0x7FF;
++    e->zlt = !(q[0] & 1 << 29);
++    e->next = q[2];
++    if (!e->mps) {
++        warn_report("USB: endpoint %u without a packet size", i % NUM_EP);
++        return;
++    }
++    ep_load(u, i);
++}
++
++/* The current descriptor is finished */
++static void ep_retire(Lumia520Usb *u, unsigned i, uint32_t error, bool is_short)
++{
++    Endpoint *e = &u->ep[i];
++
++    e->token = (e->token & 0x0000FF00) | e->left << 16 | error;
++    mem_write32(e->td + 4, e->token);
++    mem_write32(e->qh + 0xC, e->token);
++    if (e->token & TOKEN_IOC) {
++        R(EPCOMPLETE) |= 1u << i;
++    }
++    if ((e->token & TOKEN_IOC) || is_short) {
++        usb_event(u, STS_UI);
++    }
++    /* The driver may have added a descriptor since the load of this one */
++    mem_read32(e->td, &e->next, 1);
++    if (error) {
++        R(EPSTAT) &= ~(1u << i);
++    } else {
++        ep_load(u, i);
++    }
++}
++
++static void ep_copy(Endpoint *e, uint8_t *buf, unsigned n, bool to_phone)
++{
++    while (n) {
++        uint32_t o = (e->page[0] & 0xFFF) + e->done;
++        uint32_t a = (e->page[MIN(o >> 12, 4)] & ~0xFFF) | (o & 0xFFF);
++        unsigned k = MIN(n, 0x1000 - (o & 0xFFF));
++
++        if (to_phone) {
++            physical_memory_write(a, buf, k);
++        } else {
++            physical_memory_read(a, buf, k);
++        }
++        buf += k;
++        n -= k;
++        e->done += k;
++        e->left -= k;
++    }
++}
++
++static bool ep_stalled(Lumia520Usb *u, unsigned i)
++{
++    return R(EPCTRL0 + 4 * (i % NUM_EP)) & (i < NUM_EP ? 1 : 1 << 16);
++}
++
++/*
++ * Moves packets until the transfer of the PC is over: 0 or an error, or until
++ * the phone has nothing ready: NAK.
++ */
++static int ep_transfer(Lumia520Usb *u, unsigned i, Urb *b, uint32_t len)
++{
++    Endpoint *e = &u->ep[i];
++    bool in = i >= NUM_EP;
++
++    for (;;) {
++        uint32_t room = len - b->pos, n;
++        bool is_short, last;
++
++        if (ep_stalled(u, i)) {
++            return E_PIPE;
++        }
++        if (!(R(EPSTAT) & 1u << i)) {
++            return NAK;
++        }
++        n = MIN(e->mps, in ? e->left : room);
++        if (n > (in ? room : e->left)) {
++            if (!e->warned) {
++                warn_report("USB: packet too long, endpoint %u %s: %u bytes, "
++                            "%u expected", i % NUM_EP, in ? "IN" : "OUT", n,
++                            in ? room : e->left);
++                e->warned = true;
++            }
++            n = in ? room : e->left;
++            ep_copy(e, b->data + b->pos, n, !in);
++            b->pos += n;
++            ep_retire(u, i, in ? 0 : TOKEN_BUF_ERR, true);
++            return in ? E_OVERFLOW : E_PROTO;
++        }
++        ep_copy(e, b->data + b->pos, n, !in);
++        b->pos += n;
++        is_short = n < e->mps;
++        last = is_short || b->pos == len;
++        if (!in && n && !is_short && b->pos == len && b->zlp) {
++            last = false;               /* the PC adds an empty packet */
++        }
++        if (is_short || (!e->left && !e->zlt)) {
++            ep_retire(u, i, 0, !in && is_short);
++        }
++        if (last) {
++            return 0;
++        }
++    }
++}
++
++/* Endpoint 0: setup packet, data, then an empty packet the other way */
++static int control_transfer(Lumia520Usb *u, Urb *b)
++{
++    uint32_t len = MIN(b->len, lduw_le_p(b->setup + 6)), pos;
++    int r;
++
++    if (b->stage == SETUP) {
++        uint32_t qh = R(EPLISTADDR) & ~0x7FF;
++
++        R(EPSTAT) &= ~0x00010001;
++        R(EPCTRL0) &= ~0x00010001;      /* the setup packet ends a stall */
++        physical_memory_write(qh + 0x28, b->setup, 8);
++        R(USBCMD) &= ~CMD_SUTW;
++        R(EPSETUPSTAT) |= 1;
++        b->stage = len ? DATA : STATUS;
++        usb_event(u, STS_UI);
++        return NAK;
++    }
++    if (R(EPSETUPSTAT) & 1) {
++        return NAK;                     /* not seen by the phone yet */
++    }
++    if (b->stage == DATA) {
++        r = ep_transfer(u, b->in ? NUM_EP : 0, b, len);
++        if (r) {
++            return r;
++        }
++        b->stage = STATUS;
++    }
++    pos = b->pos;
++    r = ep_transfer(u, b->in && len ? 0 : NUM_EP, b, b->pos);
++    b->pos = pos;
++    return r;
++}
++
++static void usb_run(Lumia520Usb *u, unsigned i)
++{
++    Urb *b;
++
++    if (!usb_running(u)) {
++        return;
++    }
++    while ((b = QTAILQ_FIRST(&u->urbs[i]))) {
++        int r = i ? ep_transfer(u, i, b, b->len) : control_transfer(u, b);
++
++        if (r == NAK) {
++            return;
++        }
++        QTAILQ_REMOVE(&u->urbs[i], b, next);
++        urb_done(u, b, r);
++    }
++}
++
++static void usb_run_all(Lumia520Usb *u)
++{
++    for (int i = 0; i < 2 * NUM_EP; i++) {
++        usb_run(u, i);
++    }
++}
++
++/* ---- registers ---- */
++
++static void core_reset(Lumia520Usb *u)
++{
++    usb_gone(u);
++    memset(u->r, 0, sizeof(u->r));
++    memset(u->ep, 0, sizeof(u->ep));
++    R(ID) = 0x0042FA05;                 /* these six: usual values */
++    R(CAPLENGTH) = 0x01000040;
++    R(HCSPARAMS) = 0x00010011;
++    R(HCCPARAMS) = 0x00000006;
++    R(DCIVERSION) = 1;
++    R(DCCPARAMS) = 0x180 | NUM_EP;
++    timer_del(u->gpt[0].alarm);
++    timer_del(u->gpt[1].alarm);
++    usb_irq(u);
++}
++
++/* Access to the registers of the PHY: run 30, write 29, address, data */
++static void ulpi_access(Lumia520Usb *u, uint32_t v)
++{
++    uint8_t a = v >> 16, d = v;
++
++    if (v & 1 << 30) {
++        if (v & 1 << 29) {
++            if ((a >= 4 && a < 0x13) || (a >= 0x16 && a < 0x19)) {
++                /* groups of 3: write, set, clear */
++                unsigned g = (a - 4) % 3, reg = a - g;
++
++                u->ulpi[reg] = g == 0 ? d : g == 1 ? u->ulpi[reg] | d :
++                               u->ulpi[reg] & ~d;
++                u->ulpi[reg + 1] = u->ulpi[reg + 2] = u->ulpi[reg];
++            } else {
++                u->ulpi[a] = d;
++            }
++        }
++        v = (v & ~0x4000FF00) | 1 << 27 | u->ulpi[a] << 8;
++    }
++    R(ULPI_VIEWPORT) = v;
++}
++
++static uint64_t usb_read(void *opaque, hwaddr a, unsigned size)
++{
++    Lumia520Usb *u = opaque;
++    uint32_t v = R(a);
++
++    switch (a) {
++    case GPTIMER0CTRL: case GPTIMER1CTRL:
++        return gpt_read(u, a == GPTIMER1CTRL);
++    case PORTSC:
++        if (usb_running(u) && (u->attached || u->step != IDLE)) {
++            /* connected; enabled, high speed; or under reset */
++            v |= u->step == RESET ? 0x101 : 0x08000205;
++        }
++        return v;
++    case EPCTRL0:                       /* always enabled */
++        return v | 0x00800080;
++    case OTGSC:                         /* B device; session valid or ended */
++        return v | (u->plugged ? 0xF00 & ~0x400 : 0x1100);
++    }
++    return v;
++}
++
++static void usb_write(void *opaque, hwaddr a, uint64_t val, unsigned size)
++{
++    Lumia520Usb *u = opaque;
++    uint32_t v = val, old = R(a);
++
++    switch (a) {
++    case ID: case CAPLENGTH: case HCSPARAMS: case HCCPARAMS: case DCIVERSION:
++    case DCCPARAMS: case EPSTAT:
++        break;                          /* read only */
++    case GPTIMER0CTRL: case GPTIMER1CTRL:
++        gpt_write(u, a == GPTIMER1CTRL, v);
++        break;
++    case USBCMD:
++        if (v & CMD_RST) {
++            core_reset(u);
++            break;
++        }
++        R(a) = v;
++        if (old & ~v & CMD_RS) {
++            usb_gone(u);
++        } else if (~old & v & CMD_RS && usb_running(u)) {
++            info_report("USB: the phone is ready to be attached");
++        }
++        break;
++    case USBSTS: case EPSETUPSTAT: case EPCOMPLETE:     /* write 1 to clear */
++        R(a) = old & ~v;
++        usb_irq(u);
++        if (a == EPSETUPSTAT) {
++            usb_run(u, 0);
++        }
++        break;
++    case USBINTR:
++        R(a) = v;
++        usb_irq(u);
++        break;
++    case OTGSC:
++        R(a) = (v & ~(OTG_STATUS | 0x7F00)) | (old & OTG_STATUS & ~v);
++        usb_irq(u);
++        break;
++    case PORTSC:
++        R(a) = v & PORT_FIXED;
++        break;
++    case ULPI_VIEWPORT:
++        ulpi_access(u, v);
++        break;
++    case EPPRIME:
++        for (int i = 0; i < 2 * NUM_EP; i++) {
++            if (v & 1u << i) {
++                ep_prime(u, i);
++            }
++        }
++        usb_run_all(u);
++        break;
++    case EPFLUSH:
++        R(EPSTAT) &= ~v;
++        break;
++    case EPCTRL0 ... EPCTRL0 + 4 * NUM_EP - 4:
++        R(a) = v;
++        usb_run_all(u);                 /* it may be a stall */
++        break;
++    default:
++        R(a) = v;
++        break;
++    }
++}
++
++static const MemoryRegionOps usb_ops = {
++    .read = usb_read,
++    .write = usb_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .impl = { .min_access_size = 4, .max_access_size = 4 },
++};
++
++void lumia520_usb_reset(Lumia520Usb *u)
++{
++    core_reset(u);
++    memset(u->ulpi, 0, sizeof(u->ulpi));
++}
++
++Lumia520Usb *lumia520_usb_new(Object *owner, hwaddr base, qemu_irq irq,
++                              Chardev *chr)
++{
++    Lumia520Usb *u = g_new0(Lumia520Usb, 1);
++
++    memory_region_init_io(&u->mr, owner, &usb_ops, u, "usb", 0x1000);
++    memory_region_add_subregion(get_system_memory(), base, &u->mr);
++    u->irq = irq;
++    u->rx = g_byte_array_new();
++    u->tx = g_byte_array_new();
++    u->tx_bh = qemu_bh_new(tx_bh, u);
++    u->close_bh = qemu_bh_new(close_bh, u);
++    u->step_timer = timer_new_ms(QEMU_CLOCK_VIRTUAL, usb_step, u);
++    u->giveup_timer = timer_new_ms(QEMU_CLOCK_REALTIME, usb_giveup, u);
++    for (int i = 0; i < 2 * NUM_EP; i++) {
++        QTAILQ_INIT(&u->urbs[i]);
++    }
++    for (int i = 0; i < 2; i++) {
++        u->gpt[i].u = u;
++        u->gpt[i].alarm = timer_new_ns(QEMU_CLOCK_VIRTUAL, gpt_alarm,
++                                       &u->gpt[i]);
++    }
++    if (chr) {
++        qemu_chr_fe_init(&u->chr, chr, &error_abort);
++        qemu_chr_fe_set_handlers(&u->chr, link_can_read, link_read, link_event,
++                                 NULL, u, NULL, true);
++        u->plugged = true;
++    }
++    return u;
++}
+diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520-usb.h b/hw/arm/lumia520-usb.h
+--- a/hw/arm/lumia520-usb.h	1970-01-01 01:00:00.000000000 +0100
++++ b/hw/arm/lumia520-usb.h	2026-12-30 22:45:57.741116363 +0100
+@@ -0,0 +1,16 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++#ifndef HW_ARM_LUMIA520_USB_H
++#define HW_ARM_LUMIA520_USB_H
++
++#include "exec/hwaddr.h"
++#include "chardev/char.h"
++#include "hw/core/irq.h"
++
++typedef struct Lumia520Usb Lumia520Usb;
++
++/* chr: link to the USB/IP client, NULL = no cable */
++Lumia520Usb *lumia520_usb_new(Object *owner, hwaddr base, qemu_irq irq,
++                              Chardev *chr);
++void lumia520_usb_reset(Lumia520Usb *u);
++
++#endif
 diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 --- a/hw/arm/lumia520.c	1970-01-01 01:00:00.000000000 +0100
-+++ b/hw/arm/lumia520.c	2026-12-30 22:30:03.763823313 +0100
-@@ -0,0 +1,1934 @@
++++ b/hw/arm/lumia520.c	2026-12-30 22:50:34.231169108 +0100
+@@ -0,0 +1,1948 @@
 +/*
 + * Nokia Lumia 520 (Qualcomm MSM8930 family), enough of it to run the boot chain
 + * from the Boot ROM (PBL): an ARM7 (RPM) and the first Krait core on one bus.
@@ -64,6 +1026,7 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +#include "accel/tcg/cpu-loop.h"
 +#include "target/arm/cpu.h"
 +#include "target/arm/arm-powerctl.h"
++#include "lumia520-usb.h"
 +
 +#define TYPE_LUMIA520_MACHINE MACHINE_TYPE_NAME("lumia520")
 +OBJECT_DECLARE_SIMPLE_TYPE(Lumia520State, LUMIA520_MACHINE)
@@ -75,6 +1038,7 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +#define INT_DGT         17              /* per-CPU interrupts of the Krait */
 +#define INT_GPT         18
 +#define INT_WDT_BARK    20
++#define INT_USB         132
 +#define SLEEP_CLK       32768
 +
 +/* SHA-256 of the Nokia root certificate */
@@ -172,6 +1136,7 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +    MsmTimer timer[2], ktimer[2];
 +    MemoryRegion ktimer_alias[2];
 +    Watchdog wdt;
++    Lumia520Usb *usb;
 +
 +    CryptoEngine ce[2];
 +    Adm adm;
@@ -184,7 +1149,7 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +        uint32_t st;
 +    } pmic;
 +
-+    bool secure, log_regs;
++    bool secure, log_regs, dload;
 +    uint32_t boot_option, battery, charger;
 +};
 +
@@ -351,14 +1316,6 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +        break;
 +    case 0x04700064: case 0x047000B0: case 0x047000BC:  /* DSI: no error */
 +        return 0;
-+    case 0x12500140:                    /* USB command: reset completed */
-+        v &= ~2;
-+        break;
-+    case 0x125001B0: case 0x125001B4:   /* USB: endpoints primed, flushed */
-+        return 0;
-+    case 0x12500170:                    /* USB PHY access completed */
-+        v &= ~(1u << 30);
-+        break;
 +    case 0x04700280:                    /* PLL of the DSI PHY: locked */
 +    case 0x051C3080:                    /* PLL of the display: locked */
 +        v = 1;
@@ -1728,6 +2685,7 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +        c->want = c->st = c->nin = c->nout = 0;
 +        c->cipher = false;
 +    }
++    lumia520_usb_reset(s->usb);
 +    s->dsi_irq = 0;
 +    memset(s->adm.r, 0, sizeof(s->adm.r));
 +    memset(s->adm.waiting, 0, sizeof(s->adm.waiting));
@@ -1813,6 +2771,16 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +    add_ram(&s->sps_buf, "sps-buffer", 0x12040000, 0x8000);
 +    add_ram(&s->imem, "imem", 0x2A000000, 0x40000);
 +    add_ram(&s->mm_imem, "mm-imem", 0x2E000000, 0x30000);
++    if (s->dload) {     /* as left by a reset into the download mode */
++        static const uint32_t cookie[4] = {
++            0xE47B337D, 0xCE14091A, 0xC1F8DB40, 0xFFFFFFFF
++        };
++
++        for (int i = 0; i < 4; i++) {
++            stl_le_p(memory_region_get_ram_ptr(&s->imem) + 0x3F000 + 4 * i,
++                     cookie[i]);
++        }
++    }
 +    memory_region_add_subregion(sys, 0x80000000, machine->ram);
 +
 +    for (int i = 0; i < 4; i++) {
@@ -1880,6 +2848,10 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +    s->ktimer[0].irq = qdev_get_gpio_in(s->gic, GIC_NUM_IRQ - 32 + INT_GPT);
 +    s->ktimer[1].irq = qdev_get_gpio_in(s->gic, GIC_NUM_IRQ - 32 + INT_DGT);
 +    s->wdt.irq = qdev_get_gpio_in(s->gic, GIC_NUM_IRQ - 32 + INT_WDT_BARK);
++    /* The USB cable: -chardev socket,id=usb,... for a USB/IP client */
++    s->usb = lumia520_usb_new(OBJECT(s), 0x12500000,
++                              qdev_get_gpio_in(s->gic, INT_USB - 32),
++                              qemu_chr_find("usb"));
 +
 +    qemu_register_reset(lumia520_reset, s);
 +}
@@ -1895,6 +2867,7 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +}
 +BOOL_PROP(secure)
 +BOOL_PROP(log_regs)
++BOOL_PROP(dload)
 +
 +/* Registers of both CPUs. Exact only while the machine is stopped. */
 +static char *get_cpu_state(Object *o, Error **errp)
@@ -1944,6 +2917,9 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +    object_class_property_set_description(oc, "secure",
 +        "secure boot fuses with the Nokia root key hash (default on)");
 +    object_class_property_add_str(oc, "cpu-state", get_cpu_state, NULL);
++    object_class_property_add_bool(oc, "dload", get_dload, set_dload);
++    object_class_property_set_description(oc, "dload",
++        "SBL3 starts its download mode, once (default off)");
 +    object_class_property_add_bool(oc, "log-regs", get_log_regs, set_log_regs);
 +    object_class_property_set_description(oc, "log-regs",
 +        "print the first access to each register without a model");
@@ -1961,12 +2937,12 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +DEFINE_TYPES(lumia520_types)
 diff -r -u -N --strip-trailing-cr a/hw/arm/meson.build b/hw/arm/meson.build
 --- a/hw/arm/meson.build	2026-12-18 04:11:02.000000000 +0100
-+++ b/hw/arm/meson.build	2026-12-30 14:59:21.589836600 +0100
++++ b/hw/arm/meson.build	2026-12-30 22:46:34.025190161 +0100
 @@ -19,6 +19,7 @@
  
  arm_common_ss.add(when: 'CONFIG_ARM_V7M', if_true: files('armv7m.c'))
  arm_common_ss.add(when: 'CONFIG_EXYNOS4', if_true: files('exynos4210.c'))
-+arm_common_ss.add(when: 'CONFIG_LUMIA520', if_true: files('lumia520.c', '../cpu/cluster.c'))
++arm_common_ss.add(when: 'CONFIG_LUMIA520', if_true: files('lumia520.c', 'lumia520-usb.c', '../cpu/cluster.c'))
  arm_common_ss.add(when: 'CONFIG_DIGIC', if_true: files('digic.c'))
  arm_common_ss.add(when: 'CONFIG_OMAP', if_true: files('omap1.c'))
  arm_common_ss.add(when: 'CONFIG_ALLWINNER_A10', if_true: files('allwinner-a10.c', 'cubieboard.c'))

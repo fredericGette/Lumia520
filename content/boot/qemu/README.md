@@ -144,6 +144,7 @@ The eMMC image is **never modified**: what the phone writes goes to a temporary 
 | `secure` | `on` | Secure boot fuses blown, with the root key hash of Nokia. `off`: as if the phone had never been locked |
 | `battery` | 4000 | Battery voltage in mV, 0 = no battery |
 | `charger` | 0 | Charger detected by the PMIC, 0 = none |
+| `dload` | `off` | `on`: SBL3 starts its [download mode](../sbl3.md#download-mode), once, as after a reset with the cookie |
 | `boot-option` | 3 | [Boot option](../pbl.md#boot-options) in the fuses. 3 boots from the eMMC; the real value on a Lumia 520 is not known |
 
 For example, `--machine battery=3300` shows the reaction of [SBL1](../sbl1.md) to a weak battery: it powers the phone off.
@@ -182,9 +183,37 @@ python run.py --keep PBL.BIN eMMC.img -- -action reboot=reset
 
 The two CPUs start again from the Boot ROM, and the IMEM is kept. With the [download mode cookie](../sbl3.md#download-mode) in the IMEM before a reset, SBL3 clears it and doesn't start the UEFI.
 
+## Connect the phone to the PC by USB
+
+QEMU can export the emulated phone by [USB/IP](https://docs.kernel.org/usb/usbip_protocol.html): Linux then sees it as a real USB device. For example, with the [mass storage of the engineering SBL3](../sbl3.md#usb-mass-storage):
+
+```sh
+python3 run.py --qemu build/qemu-system-arm --keep --seconds 600 --machine dload=on PBL.BIN eMMC.img \
+    -- -chardev socket,id=usb,host=127.0.0.1,port=3240,server=on,wait=off
+```
+
+The connection must have the id `usb`. When QEMU prints `USB: the phone is ready to be attached`, in another terminal:
+
+```sh
+sudo modprobe -a vhci-hcd usb-storage
+echo 05c6:9006:m | sudo tee /sys/module/usb_storage/parameters/quirks
+sudo usbip attach -r 127.0.0.1 -b 1-1
+```
+
+The whole eMMC appears as a disk. What is written to it is lost at the end, like the other changes. To disconnect it, unmount its partitions, then `sudo usbip detach -p 0`.
+
+> [!WARNING]
+> The `quirks` setting (lost at reboot) limits the size of the transfers. SBL3 has a buffer of 64 KB for the reads, followed by the status it sends to the PC. A larger read overwrites this status with data of the disk: Linux, which reads up to 120 KB at once, then gets only I/O errors until SBL3 restarts. A real phone should do the same, as it runs the same code (not checked).
+
+> [!NOTE]
+> - Linux may mount the partitions, and write to `MainOS` and `Data`, as soon as the disk appears.
+> - SBL3 can be attached only once: after a second USB reset, its mass storage doesn't answer anymore. Restart QEMU.
+> - The UEFI starts the controller but doesn't answer to the PC: the phone can't be attached at this stage.
+> - Only tested on Linux.
+
 ## What is emulated
 
-All the registers are in `src/hw/arm/lumia520.c`. A register without a model returns the last value written, 0 at first: that's enough for most of the clock and pin settings.
+All the registers are in `src/hw/arm/lumia520.c`, except the ones of the USB controller, in `src/hw/arm/lumia520-usb.c`. A register without a model returns the last value written, 0 at first: that's enough for most of the clock and pin settings.
 
 | Block | Model |
 |-------|-------|
@@ -194,7 +223,7 @@ All the registers are in `src/hw/arm/lumia520.c`. A register without a model ret
 | Timers | ARM7, Krait and TZ timers, slow clock. The Krait timers raise their interrupts: 17 (DGT) and 18 (GPT) |
 | Watchdog of the Krait | At `0x0200A038` and `0x0208A038`. The bark raises the interrupt 20, the bite [resets the phone](#reset-the-phone) |
 | Display | Answers of the panel (DSI) only. The screen is the memory at `0x80400000` (480 × 800, 32 bits) |
-| USB | A controller without cable |
+| USB | Controller in device mode, [connected to the PC](#connect-the-phone-to-the-pc-by-usb) by USB/IP. Without this connection, no cable |
 | Others | Interrupt controller, serial port (output), random number generator, frequency meter |
 
 ### Differences with a phone
@@ -202,6 +231,7 @@ All the registers are in `src/hw/arm/lumia520.c`. A register without a model ret
 - Made-up values: hardware AES key (zeroes), most of the fuses, registers of the PMIC at power-on, manufacturer of the SDRAM, number of BAM pipes, EXT_CSD of the eMMC (except its size).
 - PLL locks, SDRAM calibration and similar status bits are always "done". The watchdog of the ARM7 never expires.
 - The bite of the Krait watchdog always resets the phone, and the memories (SDRAM, IMEM) keep their content after any reset. Not checked on a phone. A bark or bite time of 0 is ignored.
+- USB: no host mode, no isochronous transfers, high speed only. The PHY, the clocks and the detection of the cable are not modelled. The number of endpoints (16) is an assumption.
 - The RPMB partition is blank, without a key, at each start: an eMMC image doesn't include it.
 - The panel always answers with the ID `E3 85 C0`, the one [read on a Lumia 520](../../drivers/oempanel.md).
 - The battery ID (730 mV) and the thermistor (20 to 25 °C) are values accepted by the drivers.
