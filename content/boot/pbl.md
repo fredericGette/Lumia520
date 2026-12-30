@@ -204,6 +204,8 @@ The later stages can ask the PBL to change its boot by writing three words to `0
 | `0x322A4F99` | `0xC67E4350` | `0x77777777` | 2 | 256: SD card, then EDL |
 | `0xDFE699D3` | `0x8423C761` | `0x66666666` | 3 | 257: SD card |
 
+The type 1 was checked in [QEMU](./qemu/README.md#emergency-download-mode): with this cookie written before a reset, the PBL enters EDL.
+
 The cookie of type 2 is the one written by `boot_dload_transition_pbl_forced_dload` in [SBL1](./sbl1.md#error-handling), [SBL2](./sbl2.md) and [SBL3](./sbl3.md) when they fail.
 
 ## Finding SBL1
@@ -411,6 +413,8 @@ It speaks the Qualcomm **DLOAD** (DMSS download) protocol: HDLC frames delimited
 | `0x18` | | | Reply `0x18`, `0x01`, `0x00`, then the 32-byte **root key hash** |
 
 The write and erase commands only accept a range inside the [load whitelist](#memory-used) (`0x2E000`–`0x43E4F` or `0x2A000000`–`0x2A03FFFF`): the PBL can't be used to read memory, and nothing can be written outside these two areas. A bad command gets a NAK with the standard DLOAD codes (1 = bad CRC, 2 = invalid address, 3 = invalid length, 4 = packet too short, 6 = invalid command, 11 = image refused).
+
+Checked in [QEMU](./qemu/README.md#emergency-download-mode), with the real PBL: the USB descriptors, the commands `0x06`, `0x07`, `0x0C`, `0x17`, `0x18` and a write (`0x0F`) to `0x2A000000`. The bulk packets are 512 bytes long, in high speed.
 
 If fuse `0x706024` bit 1 is set, EDL ends with a fatal error after 90 s without a complete packet.
 

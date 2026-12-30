@@ -207,9 +207,13 @@ The whole eMMC appears as a disk. What is written to it is lost at the end, like
 
 > [!NOTE]
 > - Linux may mount the partitions, and write to `MainOS` and `Data`, as soon as the disk appears. See [Use with Linux](../sbl3.md#use-with-linux).
-> - SBL3 can be attached only once: after a second USB reset, its mass storage doesn't answer anymore. Restart QEMU.
+> - The mass storage of SBL3 can be attached only once: after a second USB reset, it doesn't answer anymore. Restart QEMU.
 > - The [USB interface of NokiaBootMgrApp](../../uefi_modules/nokiabootmgrapp.md#usb-interface) doesn't work: the UEFI starts the controller, but doesn't answer to the PC, even with the `charger` option. The cause is not known, maybe the detection of the cable, which is not modelled.
 > - Only tested on Linux.
+
+### Emergency download mode
+
+With `--machine boot-option=13` instead of `dload=on`, the Boot ROM starts its [emergency download mode](../pbl.md#emergency-download-mode-edl) (`05C6:9008`) and doesn't read the eMMC. `run.py` then shows no stage. The PBL answers to its commands, but the [emergency programmer](../programmer.md) was not tested.
 
 ## What is emulated
 

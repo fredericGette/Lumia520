@@ -56,8 +56,9 @@ SBL3 has its own **download mode** ([sbl3.md](../boot/sbl3.md#download-mode)).
 On this phone, holding the camera key at power-on enters it (tested: with
 `rdcookie.txt` and `rtcookie.txt` on the card, the engineering SBL3 dumps the
 memory regions). SBL3 itself reads no key: it only checks the download cookie in
-System IMEM, and no code that writes this cookie on a key press was found in
-SBL1, SBL2, SBL3 or the stock UEFI. On entry it runs
+System IMEM. The key is read by
+[NokiaUefiHotkeyApp](../uefi_modules/nokiauefihotkeyapp.md), started by the UEFI:
+it writes this cookie, then resets the phone. So the key needs a working UEFI. On entry it runs
 `boot_ram_dumps_to_sd_card`, which — **only if secure boot is disabled** —
 initialises the "memory debug" region list and writes one `.BIN` per region to
 `/mmc1/` (the microSD card).

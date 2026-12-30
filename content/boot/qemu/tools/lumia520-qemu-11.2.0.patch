@@ -23,8 +23,8 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/Kconfig b/hw/arm/Kconfig
      default y
 diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520-usb.c b/hw/arm/lumia520-usb.c
 --- a/hw/arm/lumia520-usb.c	1970-01-01 01:00:00.000000000 +0100
-+++ b/hw/arm/lumia520-usb.c	2026-12-30 22:53:22.148234683 +0100
-@@ -0,0 +1,938 @@
++++ b/hw/arm/lumia520-usb.c	2026-12-30 23:17:00.830864997 +0100
+@@ -0,0 +1,952 @@
 +/*
 + * USB controller of the Lumia 520 (ChipIdea core, device mode only), linked to
 + * the PC by the USB/IP protocol.
@@ -131,6 +131,7 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520-usb.c b/hw/arm/lumia520-usb.
 +
 +    enum { IDLE, RESET, RECOVER, GET_DESC, SET_ADDR, SETTLE } step;
 +    QEMUTimer *step_timer, *giveup_timer;
++    QEMUTimer *run_timer;               /* next transfers */
 +    uint32_t op;                        /* USB/IP request to answer */
 +    uint8_t desc[18];
 +};
@@ -770,7 +771,7 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520-usb.c b/hw/arm/lumia520-usb.
 +{
 +    Urb *b;
 +
-+    if (!usb_running(u)) {
++    if (!usb_running(u) || timer_pending(u->run_timer)) {
 +        return;
 +    }
 +    while ((b = QTAILQ_FIRST(&u->urbs[i]))) {
@@ -784,8 +785,10 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520-usb.c b/hw/arm/lumia520-usb.
 +    }
 +}
 +
-+static void usb_run_all(Lumia520Usb *u)
++static void usb_run_all(void *opaque)
 +{
++    Lumia520Usb *u = opaque;
++
 +    for (int i = 0; i < 2 * NUM_EP; i++) {
 +        usb_run(u, i);
 +    }
@@ -804,6 +807,7 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520-usb.c b/hw/arm/lumia520-usb.
 +    R(HCCPARAMS) = 0x00000006;
 +    R(DCIVERSION) = 1;
 +    R(DCCPARAMS) = 0x180 | NUM_EP;
++    timer_del(u->run_timer);
 +    timer_del(u->gpt[0].alarm);
 +    timer_del(u->gpt[1].alarm);
 +    usb_irq(u);
@@ -840,6 +844,11 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520-usb.c b/hw/arm/lumia520-usb.
 +    switch (a) {
 +    case GPTIMER0CTRL: case GPTIMER1CTRL:
 +        return gpt_read(u, a == GPTIMER1CTRL);
++    case EPSTAT:
++        if (v && timer_pending(u->run_timer)) {
++            timer_mod(u->run_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
++        }
++        return v;
 +    case PORTSC:
 +        if (usb_running(u) && (u->attached || u->step != IDLE)) {
 +            /* connected; enabled, high speed; or under reset */
@@ -905,7 +914,11 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520-usb.c b/hw/arm/lumia520-usb.
 +                ep_prime(u, i);
 +            }
 +        }
-+        usb_run_all(u);
++        /*
++         * The PBL waits until it sees the endpoint ready in EPSTAT. So the
++         * transfer starts when this has been read, or one microframe later.
++         */
++        timer_mod(u->run_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 125000);
 +        break;
 +    case EPFLUSH:
 +        R(EPSTAT) &= ~v;
@@ -945,6 +958,7 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520-usb.c b/hw/arm/lumia520-usb.
 +    u->tx = g_byte_array_new();
 +    u->tx_bh = qemu_bh_new(tx_bh, u);
 +    u->close_bh = qemu_bh_new(close_bh, u);
++    u->run_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, usb_run_all, u);
 +    u->step_timer = timer_new_ms(QEMU_CLOCK_VIRTUAL, usb_step, u);
 +    u->giveup_timer = timer_new_ms(QEMU_CLOCK_REALTIME, usb_giveup, u);
 +    for (int i = 0; i < 2 * NUM_EP; i++) {
