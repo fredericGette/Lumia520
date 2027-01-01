@@ -24,7 +24,7 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/Kconfig b/hw/arm/Kconfig
 diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520-usb.c b/hw/arm/lumia520-usb.c
 --- a/hw/arm/lumia520-usb.c	1970-01-01 01:00:00.000000000 +0100
 +++ b/hw/arm/lumia520-usb.c	2026-12-30 23:17:00.830864997 +0100
-@@ -0,0 +1,952 @@
+@@ -0,0 +1,956 @@
 +/*
 + * USB controller of the Lumia 520 (ChipIdea core, device mode only), linked to
 + * the PC by the USB/IP protocol.
@@ -818,6 +818,10 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520-usb.c b/hw/arm/lumia520-usb.
 +{
 +    uint8_t a = v >> 16, d = v;
 +
++    if (v & 1u << 31) {                 /* wake-up: done at once */
++        v = (v & ~(1u << 31)) | 1 << 27;
++    }
++
 +    if (v & 1 << 30) {
 +        if (v & 1 << 29) {
 +            if ((a >= 4 && a < 0x13) || (a >= 0x16 && a < 0x19)) {
@@ -1000,7 +1004,7 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520-usb.h b/hw/arm/lumia520-usb.
 diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 --- a/hw/arm/lumia520.c	1970-01-01 01:00:00.000000000 +0100
 +++ b/hw/arm/lumia520.c	2026-12-30 22:50:34.231169108 +0100
-@@ -0,0 +1,1998 @@
+@@ -0,0 +1,2055 @@
 +/*
 + * Nokia Lumia 520 (Qualcomm MSM8930 family), enough of it to run the boot chain
 + * from the Boot ROM (PBL): an ARM7 (RPM) and the first Krait core on one bus.
@@ -1049,6 +1053,8 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +#define KRAIT_CTL       0x02088004      /* its control register */
 +#define ARM7_AFFINITY   0x100
 +#define GIC_NUM_IRQ     256
++#define INT_RPM_ACK     (32 + 19)
++#define RPM_INT_APPS    (47 - 32)       /* Krait to RPM, number 11 in its firmware */
 +#define INT_DGT         17              /* per-CPU interrupts of the Krait */
 +#define INT_GPT         18
 +#define INT_WDT_BARK    20
@@ -1157,6 +1163,10 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +    uint32_t dsi_irq;
 +    CharFrontend uart;
 +    uint32_t uart_left;
++    uint8_t uart_rx[64];
++    unsigned uart_nrx;
++    DeviceState *rpm_gic;
++    MemoryRegion rpm_gicc;
 +    QEMUTimer *slice;
 +    struct {
 +        uint8_t r[0x8000];
@@ -1256,6 +1266,21 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +        }
 +    }
 +    switch (a) {
++    case 0x16440050:                    /* serial port: 1 to 3 bytes received */
++        return (s->uart_nrx < 4 ? s->uart_nrx : 0) << 7;
++    case 0x16440070: {
++        unsigned n = MIN(s->uart_nrx, 4);
++
++        v = 0;
++        memcpy(&v, s->uart_rx, n);
++        s->uart_nrx -= n;
++        memmove(s->uart_rx, s->uart_rx + n, s->uart_nrx);
++        qemu_chr_fe_accept_input(&s->uart);
++        return le32_to_cpu(v);
++    }
++    case 0x04000334:                    /* PLL2 running */
++        v |= 1;
++        break;
 +    case 0x200024:                      /* slow clock, 32.768 kHz */
 +        return muldiv64(qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL), 32768,
 +                        NANOSECONDS_PER_SECOND);
@@ -1323,8 +1348,8 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +    case 0x12402FBC: case 0x12182FBC:
 +        v = 6;
 +        break;
-+    case 0x16440008:                    /* serial port: ready to send */
-+        return 0xC;
++    case 0x16440008:                    /* serial port: ready, 4 bytes received */
++        return 0xC | (s->uart_nrx >= 4);
 +    case 0x16440014:
 +        return 0x81;
 +    case 0x0470010C:                    /* DSI: interrupts */
@@ -1398,6 +1423,21 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +    }
 +}
 +
++static int uart_can_receive(void *opaque)
++{
++    Lumia520State *s = opaque;
++
++    return sizeof(s->uart_rx) - s->uart_nrx;
++}
++
++static void uart_receive(void *opaque, const uint8_t *buf, int n)
++{
++    Lumia520State *s = opaque;
++
++    memcpy(s->uart_rx + s->uart_nrx, buf, n);
++    s->uart_nrx += n;
++}
++
 +static void regs_write(void *opaque, hwaddr addr, uint64_t v, unsigned size)
 +{
 +    Lumia520State *s = opaque;
@@ -1427,6 +1467,10 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +        info_report("PS_HOLD released by %s: the phone shuts down",
 +                    guest_name(s));
 +        qemu_system_shutdown_request(SHUTDOWN_CAUSE_GUEST_SHUTDOWN);
++    } else if (a == 0x02011008 && (v & 4)) {
++        qemu_irq_pulse(qdev_get_gpio_in(s->rpm_gic, RPM_INT_APPS));
++    } else if (a == 0x63040 && (v & 1 << 10)) {
++        qemu_irq_pulse(qdev_get_gpio_in(s->gic, INT_RPM_ACK - 32));
 +    } else if (a == 0x62060 && (v & 1) && reg_peek(s, 0x62068) == 2) {
 +        /*
 +         * Watchdog of the ARM7. PBL and SBL1 enable only its reset (2), then
@@ -2737,6 +2781,7 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +    }
 +    lumia520_usb_reset(s->usb);
 +    s->dsi_irq = 0;
++    s->uart_nrx = 0;
 +    memset(s->adm.r, 0, sizeof(s->adm.r));
 +    memset(s->adm.waiting, 0, sizeof(s->adm.waiting));
 +    memset(s->adm.results, 0, sizeof(s->adm.results));
@@ -2864,6 +2909,8 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +    s->wdt.bite = timer_new_ns(QEMU_CLOCK_VIRTUAL, wdt_bite, &s->wdt);
 +    if (serial_hd(0)) {
 +        qemu_chr_fe_init(&s->uart, serial_hd(0), &error_abort);
++        qemu_chr_fe_set_handlers(&s->uart, uart_can_receive, uart_receive,
++                                 NULL, NULL, s, NULL, true);
 +    }
 +    s->slice = timer_new_ns(QEMU_CLOCK_VIRTUAL, slice_tick, s);
 +    slice_tick(s);
@@ -2894,6 +2941,20 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +                       qdev_get_gpio_in(DEVICE(s->krait), ARM_CPU_IRQ));
 +    sysbus_connect_irq(SYS_BUS_DEVICE(s->gic), 1,
 +                       qdev_get_gpio_in(DEVICE(s->krait), ARM_CPU_FIQ));
++    /* The RPM has its own GIC. Only the requests of the Krait are connected */
++    s->rpm_gic = qdev_new(gic_class_name());
++    qdev_prop_set_uint32(s->rpm_gic, "revision", 2);
++    qdev_prop_set_uint32(s->rpm_gic, "num-cpu", 1);
++    qdev_prop_set_uint32(s->rpm_gic, "num-irq", 128);
++    sysbus_realize_and_unref(SYS_BUS_DEVICE(s->rpm_gic), &error_fatal);
++    sysbus_mmio_map(SYS_BUS_DEVICE(s->rpm_gic), 0, 0x60000);
++    memory_region_init_alias(&s->rpm_gicc, OBJECT(s), "rpm-gicc",
++        sysbus_mmio_get_region(SYS_BUS_DEVICE(s->rpm_gic), 1), 0, 0x1000);
++    memory_region_add_subregion(sys, 0x61000, &s->rpm_gicc);
++    sysbus_connect_irq(SYS_BUS_DEVICE(s->rpm_gic), 0,
++                       qdev_get_gpio_in(DEVICE(s->arm7), ARM_CPU_IRQ));
++    sysbus_connect_irq(SYS_BUS_DEVICE(s->rpm_gic), 1,
++                       qdev_get_gpio_in(DEVICE(s->arm7), ARM_CPU_FIQ));
 +    /* The inputs of the GIC: the shared interrupts, then the per-CPU ones */
 +    s->ktimer[0].irq = qdev_get_gpio_in(s->gic, GIC_NUM_IRQ - 32 + INT_GPT);
 +    s->ktimer[1].irq = qdev_get_gpio_in(s->gic, GIC_NUM_IRQ - 32 + INT_DGT);

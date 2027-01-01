@@ -188,6 +188,16 @@ The keys are GPIOs of the PMIC, counted from 0: 2 volume up, 7 volume down, 9 ca
 
 With the camera key, [NokiaUefiHotkeyApp](../../uefi_modules/nokiauefihotkeyapp.md) writes the download mode cookie, as on the phone, but the reset that should follow never comes: `MpParkDxe` waits for the second core first. After a `system_reset` by QMP (with `-- -action reboot=reset`), SBL3 starts its mass storage.
 
+## Run U-Boot
+
+U-Boot can run [in place of the UEFI](../uefi.md#other-code-in-place-of-the-uefi), written in the `UEFI` partition of a copy of the eMMC image. Tested with the branch `nokia-fame` of [samcday/u-boot](https://github.com/samcday/u-boot), with changes that are not in this repository:
+
+- The prompt, on the serial port. `run.py` only saves its output: to type commands, start QEMU with `-serial tcp:127.0.0.1:4800,server=on,wait=off`.
+- The eMMC.
+- `fastboot` by USB/IP (`18D1:4EE0`): variables and a download. `boot` and `flash` were not tested.
+
+The screen and the keys don't work in U-Boot: it stops at the version of the display controller, which has no model, and the cause is not known for the keys.
+
 ## Reset the phone
 
 `run.py` gives `-no-reboot` to QEMU, which therefore stops at the first reset. To let the phone start again:
@@ -243,7 +253,8 @@ All the registers are in `src/hw/arm/lumia520.c`, except the ones of the USB con
 | Watchdog of the Krait | At `0x0200A038` and `0x0208A038`. The bark raises the interrupt 20, the bite [resets the phone](#reset-the-phone) |
 | Display | Answers of the panel (DSI) only. The screen is the memory at `0x80400000` (480 × 800, 32 bits) |
 | USB | Controller in device mode, [connected to the PC](#connect-the-phone-to-the-pc-by-usb) by USB/IP. Without this connection, no cable |
-| Others | Interrupt controller, serial port (output), random number generator, frequency meter |
+| RPM requests | The RPM has its own interrupt controller. Connected: the request of the Krait (bit 2 of `0x02011008`, [interrupt 47](../rpm.md#interrupts)) and its acknowledgement (bit 10 of `0x63040`, interrupt 51 of the Krait). Not the other masters, nor the timers and the watchdog of the RPM |
+| Others | Interrupt controller, serial port (output, and input without interrupt), random number generator, frequency meter |
 
 ### Differences with a phone
 

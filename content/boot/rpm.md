@@ -265,7 +265,7 @@ RBCPR keeps statistics in the message RAM at **`0x10DB00`** (`0x9C` bytes, the b
 
 ## Interrupts
 
-The RPM has its own QGIC at `0x60000` (`HAL_qgic_*`, used through the `tramp_*` functions). Interrupts registered with `tramp_register_isr`:
+The RPM has its own QGIC at `0x60000` (`HAL_qgic_*`, used through the `tramp_*` functions). Interrupts registered with `tramp_register_isr`, by their number in the firmware:
 
 | Interrupt | Handler |
 |----------:|---------|
@@ -275,6 +275,17 @@ The RPM has its own QGIC at `0x60000` (`HAL_qgic_*`, used through the `tramp_*` 
 | 18 | Log silent mode |
 | per core | SPM shutdown / bring-up handshake of each master core (`RPMFW_SPM_InitMaster`) |
 | MPM | vMPM (`vmpm_isr`) |
+
+These are not the numbers of the QGIC. `tramp_qgic_init` reads the match, 8 bytes per interrupt, from a table at `0x3B8A8`:
+
+| Firmware | QGIC | Trigger |
+|---------:|-----:|---------|
+| 1 | 16 | Edge |
+| 11, 12, 13, 27 (requests) | 47, 49, 50, 82 | Edge |
+| 17 | 57 | Edge |
+| 18 | 59 | Edge |
+
+The Krait sends its request with the bit 2 of `0x02011008` (`APCS_IPC`), and receives the acknowledgement as the interrupt 51 of its own GIC (shared interrupt 19). Both come from the device tree of Linux. With these connections in [QEMU](./qemu/README.md#what-is-emulated), the firmware answers to the regulator requests of U-Boot.
 
 The interrupts *to* the masters are bits of `0x63040` (and `0x63044` for the RIVA). `RPMFW_SendMsgIntToMaster` writes the bit at both `+0` and `+0x20`. `RPMFW_SetWakeupIntToMaster` writes it at `+0` when its second argument is non-zero, at `+0x20` otherwise.
 

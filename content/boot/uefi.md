@@ -246,6 +246,30 @@ Sequence (`MpParkProcessor`, `0x2AC4`):
 
 The second core sets its registers, prepares its GIC interface, increments the number of cores, then runs the waiting code of its page: `WFI` until the page holds its number and a non-zero address. It clears both address words, then jumps to that address with the address of the page in `R0`.
 
+### Reset
+
+`ResetSystem(EfiResetCold)` resets the phone with the [watchdog of the Krait](../components/msm8227/01000000-03000000.md), clocked at 32768 Hz. Writes, in this order:
+
+| Address | Register | Value |
+|---------|----------|-------|
+| `0x0200A038` | `APCS_WDT0_RST` | 1 |
+| `0x0200A040` | `APCS_WDT0_EN` | 0 |
+| `0x0200A05C` | `APCS_WDT0_BITE_TIME` | `0x31F3` (0.39 s) |
+| `0x0200A04C` | `APCS_WDT0_BARK_TIME` | `0x31F3` |
+| `0x0200A040` | `APCS_WDT0_EN` | 3 |
+
+The System IMEM keeps its content: the camera key uses this reset to ask for the [download mode of SBL3](./sbl3.md#download-mode) with a cookie, and it works on a phone.
+
+## Other code in place of the UEFI
+
+On a phone with an [unlocked bootloader](../unlock_bootloader/Readme.md), SBL3 starts any image found in the `UEFI` partition. **Tested only in QEMU**, with a small program followed by U-Boot:
+
+- The image needs the [40-byte header](#image-layout) with the id `5`, the load address, and the same value for the image size and the code size. The signature and certificate fields can be 0: no signature is needed.
+- SBL3 [jumps](./sbl3.md#jump-to-the-uefi) to the load address (`0x80200000`), with `r0` = 0, the MMU and the caches off. The header isn't loaded.
+- The partition holds 2,560,000 bytes, header included.
+
+**If this code hangs, the camera key doesn't help**: it's read by [NokiaUefiHotkeyApp](../uefi_modules/nokiauefihotkeyapp.md), started by the UEFI. A way to keep an access to the phone is to write first the cookie of the [download mode](./sbl3.md#download-mode) and to start the watchdog: a hang then ends in the mass storage of the engineering SBL3. In QEMU this works with a time of 10 s and 30 s. On a phone, only the 0.39 s of the UEFI is known to work.
+
 ## Boot logo
 
 **The NOKIA logo shown at power-on is drawn by `BdsDxe`**, not by SBL3. [SBL3](./sbl3.md) only makes the [short vibration](./sbl3.md#vibration-at-start-up) just before it jumps to the UEFI: it has no display code. The screen is first driven by `DisplayDxe`, which provides the Graphics Output Protocol (GOP). That's why the vibration and the logo seem to come at the same time. This part was checked in IDA on `64_BdsDxe.efi`; `DisplayDxe` itself has not been analysed.
