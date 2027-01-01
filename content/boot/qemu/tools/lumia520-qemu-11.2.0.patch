@@ -1000,7 +1000,7 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520-usb.h b/hw/arm/lumia520-usb.
 diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 --- a/hw/arm/lumia520.c	1970-01-01 01:00:00.000000000 +0100
 +++ b/hw/arm/lumia520.c	2026-12-30 22:50:34.231169108 +0100
-@@ -0,0 +1,1948 @@
+@@ -0,0 +1,1991 @@
 +/*
 + * Nokia Lumia 520 (Qualcomm MSM8930 family), enough of it to run the boot chain
 + * from the Boot ROM (PBL): an ARM7 (RPM) and the first Krait core on one bus.
@@ -1164,6 +1164,7 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +    } pmic;
 +
 +    bool secure, log_regs, dload;
++    bool camera, volume_up, volume_down;    /* keys held */
 +    uint32_t boot_option, battery, charger;
 +};
 +
@@ -2533,6 +2534,26 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +
 +/* ---- PM8038 behind the SSBI arbiter: command 0x500000, status 0x500004 ---- */
 +
++/*
++ * Levels of the GPIOs 0 to 11, as read on a phone: 1 = key released.
++ * 2 volume up, 7 volume down, 9 camera, 10 camera half pressed (probably).
++ */
++static unsigned pmic_gpios(Lumia520State *s)
++{
++    unsigned v = 0x68D;
++
++    if (s->volume_up) {
++        v &= ~(1 << 2);
++    }
++    if (s->volume_down) {
++        v &= ~(1 << 7);
++    }
++    if (s->camera) {
++        v &= ~(1 << 9 | 1 << 10);
++    }
++    return v;
++}
++
 +static uint8_t pmic_get(Lumia520State *s, unsigned a)
 +{
 +    uint8_t v = s->pmic.r[a];
@@ -2540,6 +2561,14 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +    switch (a) {
 +    case 4:                             /* bit 2 battery, bits 6:5 charger */
 +        return (v & ~0x64) | (s->battery ? 4 : 0) | (s->charger & 3) << 5;
++    case 0x1C3:                         /* real-time status of 8 interrupts */
++        switch (s->pmic.r[0x1C0]) {     /* GPIO n is the interrupt 192 + n */
++        case 0x18:
++            return pmic_gpios(s);
++        case 0x19:
++            return pmic_gpios(s) >> 8;
++        }
++        return v;
 +    case 0x230: case 0x231: {           /* battery gauge: selected value */
 +        /*
 +         * 0x224 bits 4:2: 0 and 5 open circuit voltage, 2 and 7 voltage, in
@@ -2882,6 +2911,9 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +BOOL_PROP(secure)
 +BOOL_PROP(log_regs)
 +BOOL_PROP(dload)
++BOOL_PROP(camera)
++BOOL_PROP(volume_up)
++BOOL_PROP(volume_down)
 +
 +/* Registers of both CPUs. Exact only while the machine is stopped. */
 +static char *get_cpu_state(Object *o, Error **errp)
@@ -2934,6 +2966,17 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +    object_class_property_add_bool(oc, "dload", get_dload, set_dload);
 +    object_class_property_set_description(oc, "dload",
 +        "SBL3 starts its download mode, once (default off)");
++    object_class_property_add_bool(oc, "camera", get_camera, set_camera);
++    object_class_property_set_description(oc, "camera",
++        "camera key held (default off)");
++    object_class_property_add_bool(oc, "volume-up",
++                                   get_volume_up, set_volume_up);
++    object_class_property_set_description(oc, "volume-up",
++        "volume up key held (default off)");
++    object_class_property_add_bool(oc, "volume-down",
++                                   get_volume_down, set_volume_down);
++    object_class_property_set_description(oc, "volume-down",
++        "volume down key held (default off)");
 +    object_class_property_add_bool(oc, "log-regs", get_log_regs, set_log_regs);
 +    object_class_property_set_description(oc, "log-regs",
 +        "print the first access to each register without a model");

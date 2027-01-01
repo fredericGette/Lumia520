@@ -146,6 +146,7 @@ The eMMC image is **never modified**: what the phone writes goes to a temporary 
 | `charger` | 0 | Charger detected by the PMIC, 0 = none |
 | `dload` | `off` | `on`: SBL3 starts its [download mode](../sbl3.md#download-mode), once, as after a reset with the cookie |
 | `boot-option` | 3 | [Boot option](../pbl.md#boot-options) in the fuses. 3 boots from the eMMC; the real value on a Lumia 520 is not known |
+| `camera`, `volume-up`, `volume-down` | `off` | `on`: this key is [held](#keys) |
 
 For example, `--machine battery=3300` shows the reaction of [SBL1](../sbl1.md) to a weak battery: it powers the phone off.
 
@@ -172,6 +173,20 @@ The addresses are the ones of the pages of the [boot stages](../README.md#bootlo
 
 > [!TIP]
 > Several stages use the same addresses one after the other (SBL1 then TZ at `0x2A000000`). To debug TZ or the UEFI, first stop at the start of the wanted stage, then set the other breakpoints.
+
+## Keys
+
+The camera and volume keys are held from the start with the [machine options](#machine-options), for example `--machine camera=on`. They can also be pressed (`true`) and released (`false`) while the phone runs, with a QMP command:
+
+```json
+{"execute": "qom-set", "arguments": {"path": "/machine", "property": "camera", "value": true}}
+```
+
+`run.py` uses its QMP connection itself: add another one, such as `-- -qmp tcp:127.0.0.1:4521,server=on,wait=off`, and send `{"execute": "qmp_capabilities"}` first.
+
+The keys are GPIOs of the PMIC, counted from 0: 2 volume up, 7 volume down, 9 camera (10 is probably its half press, and follows it). Their level is read in the real-time status `0x1C3`, after the choice of the block in `0x1C0`: `0x18` for the GPIOs 0 to 7, `0x19` for the next ones. **A key held reads 0.** The levels without any key (`0x68D`) are the ones [read on a phone](../../drivers/qcpmic8930.md).
+
+With the camera key, [NokiaUefiHotkeyApp](../../uefi_modules/nokiauefihotkeyapp.md) writes the download mode cookie, as on the phone, but the reset that should follow never comes: `MpParkDxe` waits for the second core first. After a `system_reset` by QMP (with `-- -action reboot=reset`), SBL3 starts its mass storage.
 
 ## Reset the phone
 
@@ -223,7 +238,7 @@ All the registers are in `src/hw/arm/lumia520.c`, except the ones of the USB con
 |-------|-------|
 | eMMC (SDC1) | Reads and writes, through the FIFO or the DMA (BAM). RPMB partition |
 | Crypto engines | SHA-1, SHA-256, AES ECB/CBC/CTR, through the registers or the data mover (ADM) |
-| PMIC (PM8038) | Registers, battery and charger detection, ADC, battery gauge |
+| PMIC (PM8038) | Registers, battery and charger detection, ADC, battery gauge, camera and volume [keys](#keys) (level only: no interrupt, and the configuration of the GPIOs is ignored) |
 | Timers | ARM7, Krait and TZ timers, slow clock. The Krait timers raise their interrupts: 17 (DGT) and 18 (GPT) |
 | Watchdog of the Krait | At `0x0200A038` and `0x0208A038`. The bark raises the interrupt 20, the bite [resets the phone](#reset-the-phone) |
 | Display | Answers of the panel (DSI) only. The screen is the memory at `0x80400000` (480 × 800, 32 bits) |
