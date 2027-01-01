@@ -1000,7 +1000,7 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520-usb.h b/hw/arm/lumia520-usb.
 diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 --- a/hw/arm/lumia520.c	1970-01-01 01:00:00.000000000 +0100
 +++ b/hw/arm/lumia520.c	2026-12-30 22:50:34.231169108 +0100
-@@ -0,0 +1,1991 @@
+@@ -0,0 +1,1998 @@
 +/*
 + * Nokia Lumia 520 (Qualcomm MSM8930 family), enough of it to run the boot chain
 + * from the Boot ROM (PBL): an ARM7 (RPM) and the first Krait core on one bus.
@@ -1160,6 +1160,7 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +    QEMUTimer *slice;
 +    struct {
 +        uint8_t r[0x8000];
++        uint8_t gpio[12][8];            /* banks of 0x150 to 0x15B */
 +        uint32_t st;
 +    } pmic;
 +
@@ -2559,6 +2560,8 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +    uint8_t v = s->pmic.r[a];
 +
 +    switch (a) {
++    case 0x150 ... 0x15B:               /* GPIO: content of the chosen bank */
++        return (v & 0x70) | s->pmic.gpio[a - 0x150][v >> 4 & 7];
 +    case 4:                             /* bit 2 battery, bits 6:5 charger */
 +        return (v & ~0x64) | (s->battery ? 4 : 0) | (s->charger & 3) << 5;
 +    case 0x1C3:                         /* real-time status of 8 interrupts */
@@ -2650,6 +2653,10 @@ diff -r -u -N --strip-trailing-cr a/hw/arm/lumia520.c b/hw/arm/lumia520.c
 +        s->pmic.st |= pmic_get(s, reg);
 +    } else {
 +        s->pmic.r[reg] = v;
++        if (reg >= 0x150 && reg <= 0x15B && (v & 0x80)) {
++            /* bits 6:4 bank, 3:0 content, written only with bit 7 */
++            s->pmic.gpio[reg - 0x150][v >> 4 & 7] = v & 0xF;
++        }
 +        if (reg == 0x197 && (v & 0x80)) {
 +            pmic_adc(s);
 +            s->pmic.r[reg] = (v & ~0x80) | 0x40;

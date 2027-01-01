@@ -238,7 +238,7 @@ All the registers are in `src/hw/arm/lumia520.c`, except the ones of the USB con
 |-------|-------|
 | eMMC (SDC1) | Reads and writes, through the FIFO or the DMA (BAM). RPMB partition |
 | Crypto engines | SHA-1, SHA-256, AES ECB/CBC/CTR, through the registers or the data mover (ADM) |
-| PMIC (PM8038) | Registers, battery and charger detection, ADC, battery gauge, camera and volume [keys](#keys) (level only: no interrupt, and the configuration of the GPIOs is ignored) |
+| PMIC (PM8038) | Registers, battery and charger detection, ADC, battery gauge, camera and volume [keys](#keys) (level only: no interrupt). The banks of the GPIO registers `0x150`–`0x15B` are kept, but this configuration has no effect on the level |
 | Timers | ARM7, Krait and TZ timers, slow clock. The Krait timers raise their interrupts: 17 (DGT) and 18 (GPT) |
 | Watchdog of the Krait | At `0x0200A038` and `0x0208A038`. The bark raises the interrupt 20, the bite [resets the phone](#reset-the-phone) |
 | Display | Answers of the panel (DSI) only. The screen is the memory at `0x80400000` (480 × 800, 32 bits) |
