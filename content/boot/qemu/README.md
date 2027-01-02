@@ -194,9 +194,16 @@ U-Boot can run [in place of the UEFI](../uefi.md#other-code-in-place-of-the-uefi
 
 - The prompt, on the serial port. `run.py` only saves its output: to type commands, start QEMU with `-serial tcp:127.0.0.1:4800,server=on,wait=off`.
 - The eMMC.
-- `fastboot` by USB/IP (`18D1:4EE0`): variables and a download. `boot` and `flash` were not tested.
+- `fastboot` by USB/IP (`18D1:4EE0`): variables and a download. `fastboot boot` starts [Linux](#run-linux); `flash` was not tested.
 
 The screen and the keys don't work in U-Boot: it stops at the version of the display controller, which has no model, and the cause is not known for the keys.
+
+## Run Linux
+
+U-Boot starts Linux with `fastboot boot`. Tested with the branch `b4/msm8930-bring-up` of [samcday/linux](https://github.com/samcday/linux) (7.1-rc6), with changes that are not in this repository: shell on the serial port, eMMC, network over USB, watchdog and reboot.
+
+> [!IMPORTANT]
+> Add `nr_cpus=1` to the command line of the kernel. Only one Krait core is emulated: without this option, the kernel waits about one second for the second one, then works, but hangs at reboot, when it stops the eMMC.
 
 ## Reset the phone
 
@@ -246,7 +253,7 @@ All the registers are in `src/hw/arm/lumia520.c`, except the ones of the USB con
 
 | Block | Model |
 |-------|-------|
-| eMMC (SDC1) | Reads and writes, through the FIFO or the DMA (BAM). RPMB partition |
+| eMMC (SDC1) | Reads and writes, through the FIFO or the DMA (BAM). Interrupts 104 (controller) and 98 (DMA). The DMA pipes are the ones given by the driver at `0x1240081C`, 0 and 1 by default. RPMB partition |
 | Crypto engines | SHA-1, SHA-256, AES ECB/CBC/CTR, through the registers or the data mover (ADM) |
 | PMIC (PM8038) | Registers, battery and charger detection, ADC, battery gauge, camera and volume [keys](#keys) (level only: no interrupt). The banks of the GPIO registers `0x150`–`0x15B` are kept, but this configuration has no effect on the level |
 | Timers | ARM7, Krait and TZ timers, slow clock. The Krait timers raise their interrupts: 17 (DGT) and 18 (GPT) |
@@ -254,7 +261,8 @@ All the registers are in `src/hw/arm/lumia520.c`, except the ones of the USB con
 | Display | Answers of the panel (DSI) only. The screen is the memory at `0x80400000` (480 × 800, 32 bits) |
 | USB | Controller in device mode, [connected to the PC](#connect-the-phone-to-the-pc-by-usb) by USB/IP. Without this connection, no cable |
 | RPM requests | The RPM has its own interrupt controller. Connected: the request of the Krait (bit 2 of `0x02011008`, [interrupt 47](../rpm.md#interrupts)) and its acknowledgement (bit 10 of `0x63040`, interrupt 51 of the Krait). Not the other masters, nor the timers and the watchdog of the RPM |
-| Others | Interrupt controller, serial port (output, and input without interrupt), random number generator, frequency meter |
+| Clocks | The status bits say if a clock is stopped, from its enable bit. The list comes from the Linux drivers (`gcc-msm8960.c`, `mmcc-msm8960.c`). The clocks shared by votes always run |
+| Others | Interrupt controller, serial port (interrupt 154), random number generator, frequency meter |
 
 ### Differences with a phone
 

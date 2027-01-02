@@ -23,7 +23,7 @@ class Qmp:
         self.s.settimeout(20)
         self.f = self.s.makefile('rw', encoding='utf-8', newline='\n')
         self.f.readline(); self.cmd('qmp_capabilities')
-        self.tmp = os.path.join(tempfile.gettempdir(), f'lumia520_{os.getpid()}.bin').replace('\\', '/')
+        self.tmp = os.path.join(tempfile.gettempdir(), f'lumia520_{os.getpid()}_{port}.bin').replace('\\', '/')
 
     def cmd(self, name, **a):
         self.f.write(json.dumps({'execute': name, 'arguments': a}) + '\n'); self.f.flush()
